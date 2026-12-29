@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "双人小屋",
+  "short_name": "双人小屋",
+  "lang": "zh-CN",
+  "start_url": "./?mode=cloud",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#201724",
+  "theme_color": "#211625",
+  "icons": [
+    { "src": "./icons/home-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "./icons/home-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}
