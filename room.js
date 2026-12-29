@@ -17,6 +17,8 @@
   let db,home,selected,selection,version,epoch=0,refreshId=0,primed=false;
   let shown=['work','read'],playing=null,dirty=true,last=-Infinity,locked=false;
   let timer,tipTimer,waitingAck=null,attempt;
+  const sendWaitMs=10000;
+  let sending=null;
   const redraw=()=>{dirty=true;};
   const me=()=>slots.indexOf(home.slot);
   const record=i=>home?.states.find(s=>s.slot===slots[i]);
@@ -81,6 +83,9 @@
     return new Promise(resolve=>{playing={motion,last:performance.now(),time:0,replay,resolve};});
   }
   function stopPrivateView(reason) {
+    if(home&&cloud)for(const kind of Object.keys(actions))sessionStorage.removeItem(sendKey(kind));
+    sending?.controller.abort();
+    sending=null;
     epoch++;refreshId++;clearInterval(timer);clearTimeout(tipTimer);
     root.hidden=true;home=null;primed=false;waitingAck=null;attempt=null;
     finishAnimation(false);lock(false);
@@ -94,6 +99,8 @@
   }
 
   function describe(error) {
+    if (error.message==='SEND_ASSET_TIMEOUT')return '动作加载超时，本次未发送。请重试。';
+    if (error.message==='SEND_UNCONFIRMED')return '发送结果未确认。请点“重试'+actions[error.kind]+'”核对这次互动。';
     if (error.message==='VERSION_CONFLICT')return '另一端已经更新，请收起后重新打开再保存。';
     if (error.message==='PARTNER_NOT_BOUND')return '对方还没有绑定这间小屋。';
     if (error.message==='NOT_MEMBER')return '这个账号还没有绑定小屋。';
@@ -153,10 +160,11 @@
     dialog.showModal();dialog.scrollTop=0;
   }
   for(const dialog of [options,resident]) {
+    const canDismiss=()=>!locked||(dialog===resident&&sending!==null);
     dialog.querySelector('.close').onclick=()=>dialog.close();
-    dialog.addEventListener('cancel',e=>{if(locked)e.preventDefault()});
+    dialog.addEventListener('cancel',e=>{if(!canDismiss())e.preventDefault()});
     dialog.addEventListener('click',e=>{
-      if(e.target!==dialog||locked)return;
+      if(e.target!==dialog||!canDismiss())return;
       const r=dialog.getBoundingClientRect();
       if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
     });
@@ -210,6 +218,7 @@
     select(desired()[i]);
     for(const btn of $('#activity').querySelectorAll('button'))btn.classList.toggle('related',!!list?.includes(btn.value));
     $('#together').hidden=cloud&&i===me();
+    showRetryLabels();
     $('#together legend').textContent=cloud?'与对方互动':'由'+nameOf(i)+'发起';
     open(resident);
   }
@@ -243,11 +252,75 @@
   $('#saveState').onclick=saveState;
   people.forEach((b,i)=>b.onclick=()=>openPerson(i));
 
+  // Retain only the unresolved operation ID, scoped to this tab and member.
+  // Reopening the panel or reloading must not turn a retry into another hug.
+  function sendKey(kind) {
+    return 'myhome:send:'+home.room_id+':'+home.slot+':'+kind;
+  }
+  function showRetryLabels() {
+    for(const b of buttons) {
+      const retry=cloud&&sessionStorage.getItem(sendKey(b.value));
+      b.textContent=(retry?'重试':'')+actions[b.value];
+    }
+  }
+  function progress(text) {
+    sending.text=text;
+    if(resident.open) {
+      $('#together legend').textContent=text;
+      feedback.textContent=text;
+    } else notice(text,sendWaitMs);
+  }
+  resident.addEventListener('close',()=>{
+    if(sending&&!resident.open)progress(sending.text);
+  });
+
+  async function prepareAndSend(before,leader,kind,run) {
+    const controller=new AbortController();
+    const job=sending={controller};
+    const legend=$('#together legend'),oldTitle=legend.textContent;
+    resident.querySelector('.close').disabled=false;
+    const deadline=Date.now()+sendWaitMs;
+    const timeout=setTimeout(()=>controller.abort(),sendWaitMs);
+    const interrupted=new Promise((_,reject)=>{
+      controller.signal.addEventListener('abort',()=>reject(Error('SEND_TIMEOUT')),{once:true});
+    });
+    let sendingRequest=false;
+    try {
+      progress('正在加载动作…');
+      await Promise.race([Scene.prepareInteraction(before,leader,controller.signal),interrupted]);
+      if(run!==epoch||!cloud)return;
+      if(controller.signal.aborted||Date.now()>=deadline)throw Error('SEND_TIMEOUT');
+      const key=sendKey(kind);
+      const requestId=sessionStorage.getItem(key)||id();
+      sessionStorage.setItem(key,requestId);
+      sendingRequest=true;
+      progress('正在发送'+actions[kind]+'…');
+      const result=await Promise.race([db.send(kind,requestId,controller.signal),interrupted]);
+      if(run!==epoch)return;
+      if(!result?.id||result.kind!==kind)throw Error('UNCONFIRMED');
+      sessionStorage.removeItem(key);
+      showRetryLabels();
+    } catch(error) {
+      if(run!==epoch) return;
+      if(!sendingRequest)throw Error(controller.signal.aborted||error.message==='SEND_TIMEOUT'?'SEND_ASSET_TIMEOUT':'ASSET');
+      showRetryLabels();
+      throw Object.assign(Error('SEND_UNCONFIRMED'),{kind});
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      if(sending===job) {
+        sending=null;
+        legend.textContent=oldTitle;
+        feedback.textContent='';
+        if(!resident.open){clearTimeout(tipTimer);hint.classList.add('quiet');inboxBadge();}
+      }
+    }
+  }
+
   async function interaction(leader,kind,run,replay=false) {
     const before=shown.slice();
-    await Scene.prepareInteraction(before,leader).catch(()=>{throw Error('ASSET')});
-    if(run!==epoch)return;
-    if(!replay&&cloud)await db.send(kind,token('send:'+kind));
+    if(replay)await Scene.prepareInteraction(before,leader).catch(()=>{throw Error('ASSET')});
+    else await prepareAndSend(before,leader,kind,run);
     if(run!==epoch)return;
     resident.close();options.close();
     feedback.textContent=actions[kind];

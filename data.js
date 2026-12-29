@@ -17,13 +17,14 @@ window.HomeData = (() => {
         epoch++;session=null;roomId=null;expired();
       } else if(current()) session=next;
     });
-    async function request(path,value,token) {
+    async function request(path,value,token,signal) {
       const headers={apikey:config.publishableKey};
       if(token) headers.Authorization='Bearer '+token;
       const upload=value instanceof Blob;
       if (upload) {headers['Content-Type']='image/jpeg';headers['x-upsert']='false';}
       else if(value!==undefined) headers['Content-Type']='application/json';
       const opt={method:value===undefined?'GET':'POST',headers,cache:'no-store',referrerPolicy:'no-referrer',credentials:'omit'};
+      if(signal) opt.signal=signal;
       if (value!==undefined) opt.body=upload?value:JSON.stringify(value);
       const res=await fetch(base+path,opt);
       if(!res.ok) {
@@ -64,13 +65,15 @@ window.HomeData = (() => {
       if(!renewing)renewing=(navigator.locks?navigator.locks.request(key,run):run()).finally(()=>{renewing=null;});
       await renewing;
     }
-    async function call(path,body) {
+    async function call(path,body,signal) {
       const at=epoch;
       if (!session) throw Error('LOGIN_REQUIRED');
       if (session.expires_at<=Date.now()/1000+60) await renew();
       if (epoch!==at||!session) throw Error('SESSION_CHANGED');
+      // A shared token refresh can outlive a send. Never dispatch it afterwards.
+      if (signal?.aborted) throw Error('SEND_TIMEOUT');
       try {
-        const result=await request(path,body,session.access_token);
+        const result=await request(path,body,session.access_token,signal);
         if(epoch!==at) throw Error('SESSION_CHANGED');
         return result;
       } catch(e) {
@@ -80,7 +83,7 @@ window.HomeData = (() => {
         throw e;
       }
     }
-    const rpc=(name,args={})=>call('/rest/v1/rpc/home_'+name,args);
+    const rpc=(name,args={},signal)=>call('/rest/v1/rpc/home_'+name,args,signal);
     const storage='/storage/v1/object/';
     const bucket='home-photos/';
     async function put(name,blob) {
@@ -116,7 +119,7 @@ window.HomeData = (() => {
       revision:()=>rpc('revision'),
       setState:(_slot,{activity,mood,note},version,id)=>rpc('state',{p_activity:activity,p_mood:mood,p_note:note,p_expected_version:version,p_request_id:id}),
       setWeather:(weather,version,id)=>rpc('weather',{p_weather:weather,p_expected_version:version,p_request_id:id}),
-      send:(kind,id)=>rpc('send',{p_kind:kind,p_request_id:id}),
+      send:(kind,id,signal)=>rpc('send',{p_kind:kind,p_request_id:id},signal),
       ack:id=>rpc('ack',{p_event_id:id}),
       async publishPost(body,photo,id) {
         const at=epoch;

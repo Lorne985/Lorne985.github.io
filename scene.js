@@ -7,12 +7,23 @@ window.Scene = (() => {
   const art={}, pending=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 
-  function loadOne(name) {
+  function loadOne(name,signal) {
     if (pending.has(name)) return pending.get(name);
     const img=new Image();
     const task=new Promise((resolve,reject)=>{
-      img.onload=()=>{art[name]=img;resolve(img);};
-      img.onerror=()=>{pending.delete(name);reject(new Error(name));};
+      function detach() {
+        img.onload=img.onerror=null;
+        signal?.removeEventListener('abort',cancel);
+      }
+      function cancel() {
+        detach();
+        pending.delete(name);
+        img.removeAttribute('src');
+        reject(new Error('ASSET'));
+      }
+      img.onload=()=>{detach();art[name]=img;resolve(img);};
+      img.onerror=()=>{detach();pending.delete(name);reject(new Error(name));};
+      signal?.addEventListener('abort',cancel,{once:true});
     });
     pending.set(name,task);
     img.src='art/'+name+'.webp';
@@ -35,9 +46,10 @@ window.Scene = (() => {
     }
     return load(...names);
   }
-  function prepareInteraction(activities,leader) {
-    return Motion.group(activities[1-leader])==='sleep'
-      ? load('walk','duo','bed') : load('walk','duo');
+  function prepareInteraction(activities,leader,signal) {
+    const names=Motion.group(activities[1-leader])==='sleep'
+      ? ['walk','duo','bed'] : ['walk','duo'];
+    return Promise.all(names.map(name=>loadOne(name,signal)));
   }
 
   // The origin of each sprite is at the middle of its lower edge.
