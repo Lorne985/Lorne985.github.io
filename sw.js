@@ -23,13 +23,13 @@ const files = {
   "moments.js": "AEt/55uSGZ6HHAPzIWCUIOIuqnIXXjqnymZiT6ujmlk=",
   "audio.js": "OrvS4SJRJDBfrsdVJaz1qcyLksSNCvzsh2MrxOJ+Zpg=",
   "pillows.js": "79nZowAW3fz47+Eku0pD1uxvP8YAektjN2wvowLkZCE=",
-  "art/room.webp": "Q9UtXqQsZOrthUCuKqKDCyT2H9t95HRUi9KYwReNZDM=",
+  "art/room.webp": "jSBnwzSeRYFC6WFuE1+nO4Tz4gccN4TaiT3HtgsQCaw=",
   "art/sky.webp": "dBTgFyqnBxAIkU1sUb+45S0cBi75twL+GDMalkebbhA=",
   "art/boba.webp": "lKfGVCLJbzcfuthvg6uV4WCcpBM/2YCfrjDgnnYspuY=",
   "art/newyear.js": "5WLGJFdy18n0r1P0uLsGeshaA+SCVs2OQho+s/PUNFI=",
-  "icons/home-180.png": "UvvOY1Lt7FFWHb4SXKN/IdIQPBF5BkImBxFVvyuAs1o=",
-  "icons/home-192.png": "7SJz9r50Fka0jn97n/AsDYIwRg9aTRXrgZptmEnHIpk=",
-  "icons/home-512.png": "nu1aIyJen5eEBOVv9185kxUgNyoj0U4CPyQCi+4PjNY="
+  "icons/home-180.png": "MB5fSzCfj0E6WYyrwtLXoMZoDuHEFLf+0sU2S5cTLoI=",
+  "icons/home-192.png": "37P8cPk/PAa2rdLXsV2DUlU2vYKquTA8IspVzChqHQ8=",
+  "icons/home-512.png": "fAJXQVaXjKY8n/jQDBj1/kDJinhZbLYYPUZqDPUK6XY="
 };
 const lazy = {
   "art/heads.webp": "bipVPN/7Fz1BboXekL7N/2oLEEzVjon7/4aiql/CRxM=",
