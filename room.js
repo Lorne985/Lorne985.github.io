@@ -24,6 +24,8 @@
   const stored=i=>home?.states.find(s=>s.slot===slots[i]);
   const record=i=>(outbox&&i===me()?outbox.preview():null)??stored(i);
   const desired=()=>slots.map((_,i)=>record(i)?.activity??(cloud?'unset':['work','read'][i]));
+  let demoBed='apart';
+  const bedPose=()=>cloud?(outbox?.previewBed()??home.bed_pose??'apart'):demoBed;
   const nameOf=i=>cloud?(i===me()?'我':'对方'):['男生','女生'][i];
   const canOpen=()=>!!home&&!locked&&!playing&&!root.hidden;
   const id=()=>crypto.randomUUID();
@@ -58,7 +60,17 @@
   function settle() {
     if(!home)return;
     shown=desired();
+    if(resident.open&&!sending)interactionLabels();
     position();redraw();
+  }
+  function displayFrame(frame){
+    const resting=frame.actors?.every(a=>a.amount===1&&Motion.group(a.activity)==='sleep');
+    if((resting||frame.place==='sleep')&&Pillows.together(shown)){
+      // Earlier events without a recorded sleep pose keep their short clip.
+      if(!playing?.replayPose&&(frame.action==='hug'||frame.action==='hold'))return frame;
+      frame.bedPose=playing?.replayPose||bedPose();
+    }
+    return frame;
   }
   function finishAnimation(done) {
     if(!playing)return;
@@ -79,12 +91,12 @@
       if(playing.time>=playing.motion.duration) finishAnimation(true);
     }
     const frame=playing?playing.motion.frame(playing.time):Motion.rest(shown);
-    Scene.render(now,frame);
+    Scene.render(now,displayFrame(frame));
     RoomSound.frame(frame.actors);
   }
-  function animate(motion,replay=false) {
+  function animate(motion,replay=false,replayPose=null) {
     if(document.hidden||!home)return Promise.resolve(false);
-    return new Promise(resolve=>{playing={motion,last:performance.now(),time:0,replay,resolve};});
+    return new Promise(resolve=>{playing={motion,last:performance.now(),time:0,replay,replayPose,resolve};});
   }
   function stopPrivateView(reason) {
     if(home&&cloud)for(const kind of Object.keys(actions))sessionStorage.removeItem(sendKey(kind));
@@ -126,7 +138,10 @@
     if(home&&cloud&&snapshot.slot!==home.slot)throw Error('SESSION_CHANGED');
     if(home&&snapshot.revision<home.revision)return false;
     const next=slots.map((slot,i)=>snapshot.states.find(s=>s.slot===slot)?.activity??(cloud?'unset':['work','read'][i]));
-    await Scene.prepare(next).catch(()=>{throw Error('ASSET')});
+    try{
+      await Promise.all([Scene.prepare(next),
+        Pillows.together(next)&&snapshot.bed_pose?Scene.prepareBed(snapshot.bed_pose):null]);
+    }catch{throw Error('ASSET');}
     if(run!==epoch||serial!==refreshId)return false;
     home=snapshot;
     if(waitingAck&&home.pending[0]?.id!==waitingAck)waitingAck=null;
@@ -242,8 +257,7 @@
     select(desired()[i]);
     for(const btn of $('#activity').querySelectorAll('button'))btn.classList.toggle('related',!!list?.includes(btn.value));
     $('#together').hidden=cloud&&i===me();
-    showRetryLabels();
-    $('#together legend').textContent=cloud?'与对方互动':'由'+nameOf(i)+'发起';
+    interactionLabels();
     open(resident);
   }
   function saveState() {
@@ -251,6 +265,7 @@
       if(selection==='unset') throw Error('CHOOSE');
       const values={activity:selection,mood:$('#mood').value.trim(),note:$('#note').value.trim()};
       const before=shown.slice(),moving=before[selected]!==selection;
+      const wakingUp=Motion.group(before[selected])==='sleep'&&Motion.group(selection)!=='sleep';
       if(moving) {
         const next=before.map((a,i)=>i===selected?selection:a);
         const walking=Motion.group(before[selected])!==Motion.group(selection);
@@ -262,10 +277,11 @@
         if(run!==epoch)return;
         refreshId++;
         home.states=home.states.filter(s=>s.slot!==row.slot).concat(row);
+        if(wakingUp)demoBed='apart';
       }
       resident.close();
       const animation=moving?animate(Motion.change(before,selected,selection)):null;
-      if(cloud)outbox.enqueue({type:'state',values,version,id:id()});
+      if(cloud)outbox.enqueue({type:'state',values,version,id:id(),bedPose:wakingUp?'apart':null});
       if(animation)await animation;
       if(run===epoch)feedback.textContent=stateLabel(selection);
     });
@@ -322,11 +338,24 @@
       if((local?.version??0)<row.version){
         refreshId++;
         home.states=home.states.filter(s=>s.slot!==row.slot).concat(row);
+        if(Motion.group(row.activity)!=='sleep')home.bed_pose='apart';
       }
       needSync=true;
-    }else if(job.legacy){
-      sessionStorage.removeItem(sendKey(job.kind));
-      showRetryLabels();
+    }else{
+      if(job.bedPose||row.bed){
+        // Never install an older retry's receipt over a more recent snapshot.
+        // A concurrent change can also result in a different, as yet unloaded
+        // pose. In that case accept() loads it before displaying it.
+        if(row.bed?.revision>home.revision&&row.bed.pose===job.bedPose){
+          refreshId++;
+          home.bed_pose=row.bed.pose;
+        }
+        needSync=true;
+      }
+      if(job.legacy){
+        sessionStorage.removeItem(sendKey(job.kind));
+        if(resident.open)interactionLabels();
+      }
     }
   }
   function syncDetails(){
@@ -372,8 +401,13 @@
     const legacy=cloud&&sessionStorage.getItem(sendKey(kind));
     return legacy&&!outbox?.has(legacy)?legacy:null;
   }
-  function showRetryLabels() {
-    for(const b of buttons)b.textContent=(previousId(b.value)?'重试':'')+actions[b.value];
+  function interactionLabels() {
+    const pose=Pillows.together(desired())?bedPose():null;
+    $('#together legend').textContent=pose?Pillows.names[pose]+' · 点抱抱切换':cloud?'与对方互动':'由'+nameOf(selected)+'发起';
+    for(const b of buttons){
+      const label=pose&&b.value==='hug'?'抱抱':pose==='hands'&&b.value==='hold'?'松手':actions[b.value];
+      b.textContent=(previousId(b.value)?'重试':'')+label;
+    }
   }
   function progress(text) {
     sending.text=text;
@@ -416,15 +450,16 @@
   }
   async function interaction(leader,kind,run) {
     const before=shown.slice();
-    await prepareLocal(signal=>Scene.prepareInteraction(before,leader,signal,kind),false,run);
+    const pose=Pillows.together(before)&&(kind==='hug'||kind==='hold')?Pillows.next(bedPose(),kind):null;
+    await prepareLocal(signal=>pose?Scene.prepareBed(pose,signal):Scene.prepareInteraction(before,leader,signal,kind),false,run);
     if(run!==epoch)return;
     resident.close();options.close();
-    feedback.textContent=actions[kind];
-    const animation=animate(Motion.together(before,leader,kind));
+    feedback.textContent=pose?Pillows.names[pose]:actions[kind];
+    const animation=pose?null:animate(Motion.together(before,leader,kind));
     if(cloud){
       const legacy=previousId(kind);
-      outbox.enqueue({type:'send',kind,id:legacy||id(),legacy:!!legacy});
-    }
+      outbox.enqueue({type:'send',kind,id:legacy||id(),legacy:!!legacy,bedPose:pose});
+    }else if(pose)demoBed=pose;
     return animation;
   }
   for (const b of buttons) b.onclick=()=>runAction(resident,
@@ -537,14 +572,15 @@
         replayBar.hidden=false;
         later.hidden=false;
         const before=shown.slice();
+        const pose=Pillows.together(before)?event.bed?.pose:null;
         try {
-          await bounded(job,Scene.prepareInteraction(before,leader,signal,event.kind));
+          await bounded(job,pose?Scene.prepareBed(pose,signal):Scene.prepareInteraction(before,leader,signal,event.kind));
         } catch(err) {
           if(err.name==='AbortError')throw err;
           throw Error('ASSET');
         }
         if(run!==epoch||document.hidden||signal.aborted||inOrder()?.id!==event.id)return;
-        const done=await animate(Motion.together(before,leader,event.kind),true);
+        const done=await animate(Motion.together(before,leader,event.kind),true,pose);
         if(run!==epoch||!done||signal.aborted)return;
         waitingAck=event.id;
       }
@@ -727,7 +763,7 @@
     root.hidden=false;$('#house').textContent='我的小屋';
     lock(cloud);settle();
     const initial=Motion.rest(shown);
-    Scene.render(performance.now(),initial);
+    Scene.render(performance.now(),displayFrame(initial));
     RoomSound.frame(initial.actors);RoomSound.enter(notice);
     Scene.load('boba').then(redraw).catch(()=>{});
     Warm.schedule(shown,me(),inOrder());

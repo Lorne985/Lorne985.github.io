@@ -17,6 +17,14 @@
         }
       }
     }
+    // Keep an absolute prediction, not a list of increments. A sync can see
+    // an already committed hug before its HTTP response reaches this tab.
+    function previewBed(){
+      for(let i=jobs.length-1;i>=0;i--){
+        const job=jobs[i];
+        if(!job.review&&job.bedPose)return job.bedPose;
+      }
+    }
     function enqueue(job) {
       if(!alive)return;
       // An older request can conflict while the next animation is loading.
@@ -101,7 +109,7 @@
       control?.abort();
       control=null;jobs.length=0;
     }
-    return {enqueue,retry,decide,clear,preview,
+    return {enqueue,retry,decide,clear,preview,previewBed,
       get phase(){return phase;},get count(){return jobs.length;},
       get head(){return jobs[0];},
       has:id=>jobs.some(job=>job.id===id),

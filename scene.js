@@ -5,6 +5,8 @@ window.Scene = (() => {
   const canvas=$('.scene canvas'), ctx=canvas.getContext('2d',{alpha:false});
   const {width:W,height:H}=canvas;
   const art={}, pending=new Map();
+  // A tab running the previous atlas may still request the original sofa.
+  const sourceName=name=>name==='sofa'?'sofaseated':name;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 
   function loadOne(name,signal) {
@@ -26,7 +28,7 @@ window.Scene = (() => {
       signal?.addEventListener('abort',cancel,{once:true});
     });
     pending.set(name,task);
-    img.src='art/'+name+'.webp';
+    img.src='art/'+sourceName(name)+'.webp';
     return task;
   }
 
@@ -60,6 +62,7 @@ window.Scene = (() => {
     const names=interactionAssets(activities,leader,kind);
     return Promise.all(names.map(name=>loadOne(name,signal)));
   }
+  const prepareBed=(pose,signal)=>loadOne(Pillows.asset(pose),signal);
 
   // The origin of each sprite is at the middle of its lower edge.
   function draw(sheet,n,x,y,h,flip=false,c=ctx) {
@@ -185,7 +188,7 @@ window.Scene = (() => {
   // changing keyframes. Both roots remain on the same seat, never on a path.
   const lean={
     work:[[0,1],[3,-1]],
-    read:[[32,-56],[-66,79]],
+    read:[[0,0],[0,0]],
     eat:[[-2,0],[2,0]],
     sad:[[29,0],[-29,0]]
   };
@@ -310,7 +313,7 @@ window.Scene = (() => {
   // Seat anchors are in the same drawing space as the one-person poses.
   const paired={
     desk:  [280,848,404],
-    sofa:  [148,1263,276],
+    sofa:  [160,1343,478],
     table: [674,1056,294],
     sleep: [690,566,140],
     floor: [445,1410,230]
@@ -321,7 +324,12 @@ window.Scene = (() => {
     // Each frame has a different drawing: turn to each other, reach for
     // hands, lean into contact, release and turn back to the original pose.
     let n=6;
-    if (edge>=.10) {
+    if(place==='sofa'){
+      if(action==='hold')n=edge>=.12?3:6;
+      else if(action==='pat'&&leader===1)n=edge>=.12?2:6;
+      else if(edge>=.20)n=action==='pat'?1:action==='kiss'?4+leader:leader===0?8:0;
+      else if(edge>=.08)n=7;
+    }else if (edge>=.10) {
       if(action==='pat') n=1+leader;
       else if(edge<.21&&action!=='hold'&&(place==='desk'||place==='table'))n=7;
       else if (edge<.21||action==='hold') n=3;
@@ -336,7 +344,7 @@ window.Scene = (() => {
     }
     // Fixed-size frames share the two individual seat anchors, including
     // the difference in height between chairs. Only the upper poses turn.
-    const fixed=place==='desk'||place==='table';
+    const fixed=place==='sofa'||place==='desk'||place==='table';
     // Align the shoulders with the sloping quilt. The clasped hands clear
     // the rim of the blanket while both lower edges stay underneath it.
     if(place==='sleep'){
@@ -350,7 +358,7 @@ window.Scene = (() => {
     if(place==='desk'){cover(chair[0]);cover(chair[1]);}
     if(place==='sofa')cover(armrest);
     if(place==='sleep')cover(duvet);
-    if(action==='hold'||action==='kiss')heart(x,y-h,p);
+    if(action==='hold'||action==='kiss')place==='sofa'?heart(264,982,p):heart(x,y-h,p);
   }
   function depth(actor) {
     if (actor.pos) return actor.pos[1]+2000;
@@ -360,7 +368,8 @@ window.Scene = (() => {
     ambience(t);
     window.HomeLights?.before(ctx,t);
     drinks(frame.actors);
-    if (frame.sleeper) bedside(frame,t);
+    if (frame.bedPose) Pillows.draw(ctx,art,t,frame,reduced.matches);
+    else if (frame.sleeper) bedside(frame,t);
     else if (frame.action) pair(frame);
     else frame.actors.slice().sort((a,b)=>depth(a)-depth(b))
       .forEach(actor=>actor.pos?walker(actor):sit(actor,t,reduced.matches?0:frame.turn));
@@ -385,5 +394,5 @@ window.Scene = (() => {
       Math.min(canvas.height-6,(canvas.width-1)*rect[3]/rect[2]),false,c);
   }
 
-  return {load,prepare,prepareChange,interactionAssets,prepareInteraction,render,target,portrait};
+  return {load,prepare,prepareChange,interactionAssets,prepareInteraction,prepareBed,sourceName,render,target,portrait};
 })();

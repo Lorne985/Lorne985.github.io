@@ -48,7 +48,7 @@ window.Warm=(()=>{
   function schedule(states,slot,firstPending) {
     if(!['https:','http:'].includes(location.protocol)||!navigator.serviceWorker)return;
     const wanted=new Set();
-    const add=(i,kind)=>Scene.interactionAssets(states,i,kind).forEach(n=>wanted.add(n));
+    const add=(i,kind)=>Scene.interactionAssets(states,i,kind).forEach(n=>wanted.add(Scene.sourceName(n)));
     if(firstPending && ['A','B'].includes(firstPending.slot)&&['hug','pat','hold','kiss'].includes(firstPending.kind))
       add(firstPending.slot==='A'?0:1,firstPending.kind);
     if(!navigator.serviceWorker.controller) {
@@ -61,6 +61,9 @@ window.Warm=(()=>{
     }
     add(slot,'hug');
     add(1-slot,'hug');
+    if(states.every(a=>a==='sleep'||a==='nap')){
+      for(const name of ['cuddle0','cuddle1','cuddle2','cuddle3'])wanted.add(name);
+    }
     queue=[...wanted].filter(n=>!ready.has(n));
     next();
   }
