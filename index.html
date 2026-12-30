@@ -38,6 +38,13 @@
     <nav id="toolbar" aria-label="小屋">
       <button id="house" aria-haspopup="dialog">小屋</button>
       <button id="syncQueue" type="button" aria-live="polite" aria-haspopup="dialog" hidden></button>
+      <button id="sound" type="button" aria-label="开启声音" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/>
+          <path class="off" d="m16 10 5 5m0-5-5 5"/>
+        </svg>
+      </button>
       <button id="forecast" aria-haspopup="dialog">窗外</button>
     </nav>
     <div id="replayBar" hidden><span role="status"></span><button id="later">稍后看</button></div>
@@ -55,7 +62,7 @@
         <li>坐着也能抱抱、摸头、牵手和亲亲。睡着了，就轻轻亲一下额头。</li>
         <li>错过的互动会依次回放，也能稍后看。</li>
         <li>点床边台灯，一起开灯、关灯。点小人能看今天的状态，桌上也换成了奶茶。</li>
-        <li>跨年烟花、纪念日花瓣、生日烛光。</li>
+        <li>跨年烟花、纪念日花瓣、生日烛光。点小喇叭，听窗外和书桌旁的声音。</li>
         <li>切状态、发互动，小人先动起来。断网后点「待重试」继续同步。</li>
       </ul>
       <p class="signature">--爱你的臭宝</p>
@@ -106,6 +113,7 @@
   <script src="scene.js"></script>
   <script src="warm.js"></script>
   <script src="queue.js"></script>
+  <script src="audio.js"></script>
   <script src="room.js"></script>
 </body>
 </html>

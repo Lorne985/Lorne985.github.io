@@ -184,9 +184,9 @@ window.Scene = (() => {
   // Align each single pose with the near edge of the paired sprite before
   // changing keyframes. Both roots remain on the same seat, never on a path.
   const lean={
-    work:[[-15,16],[17,-26]],
+    work:[[0,1],[3,-1]],
     read:[[32,-56],[-66,79]],
-    eat:[[-8,-1],[9,16]],
+    eat:[[-2,0],[2,0]],
     sad:[[29,0],[-29,0]]
   };
   function sit(actor,t,turn=0) {
@@ -309,9 +309,9 @@ window.Scene = (() => {
   }
   // Seat anchors are in the same drawing space as the one-person poses.
   const paired={
-    desk:  [287,796,293],
+    desk:  [280,848,404],
     sofa:  [148,1263,276],
-    table: [674,1035,245],
+    table: [674,1056,294],
     sleep: [690,566,140],
     floor: [445,1410,230]
   };
@@ -323,6 +323,7 @@ window.Scene = (() => {
     let n=6;
     if (edge>=.10) {
       if(action==='pat') n=1+leader;
+      else if(edge<.21&&action!=='hold'&&(place==='desk'||place==='table'))n=7;
       else if (edge<.21||action==='hold') n=3;
       else n=action==='hug'?0:4+leader;
     }
@@ -333,8 +334,9 @@ window.Scene = (() => {
       const dx=n===0?49:75;
       shadow(x-dx,y,56);shadow(x+dx,y,56);
     }
-    let size=h,foot=y;
-    if(place==='table'&&n===6){size=234;foot=1002;}
+    // Fixed-size frames share the two individual seat anchors, including
+    // the difference in height between chairs. Only the upper poses turn.
+    const fixed=place==='desk'||place==='table';
     // Align the shoulders with the sloping quilt. The clasped hands clear
     // the rim of the blanket while both lower edges stay underneath it.
     if(place==='sleep'){
@@ -342,9 +344,9 @@ window.Scene = (() => {
       const angle=.19;
       const c=Math.cos(angle),s=Math.sin(angle);
       ctx.transform(c,s,-s,c,x,n===6?563:558+Math.round(lift));
-      draw(place,n,0,0,n===6?116:size);
+      draw(place,n,0,0,n===6?116:h);
       ctx.restore();
-    }else draw(place,n,x,foot+lift,size);
+    }else draw(place,n,x,fixed?y:y+lift,h);
     if(place==='desk'){cover(chair[0]);cover(chair[1]);}
     if(place==='sofa')cover(armrest);
     if(place==='sleep')cover(duvet);

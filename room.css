@@ -203,6 +203,11 @@ dialog button.close {flex:none;white-space:nowrap}
 #opening {position:absolute;inset:0;display:grid;place-items:center}
 #opening span {border-radius:24px;padding:13px 22px;background:#362023ef;color:#ffe8bd;border:1px solid #e6b882;font-size:15px;letter-spacing:.07em;box-shadow:0 5px 20px #1a08154d}
 
+#toolbar {align-items:center}
+#toolbar #sound {margin-left:auto;border-radius:50%;width:42px;min-width:42px;height:42px;padding:0;display:grid;place-items:center}
+#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on {display:none}
+#toolbar #sound[aria-pressed=true]{border-color:#ffe6ae;color:#ffdc89;background-color:#603523eb}
+
 #entry {width:min(100%,540px);margin:auto;align-items:end;min-height:100dvh;padding-bottom:max(26px,env(safe-area-inset-bottom));background:#17243b url("cover.webp") center 51% / cover}
 #entry form{margin-top:20px;background:#fff0d6fa}
 #entry button:disabled{opacity:.65}

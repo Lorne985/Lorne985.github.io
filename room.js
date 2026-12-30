@@ -78,7 +78,9 @@
       playing.time+=Math.min(elapsed,playing.replay?100:Infinity);
       if(playing.time>=playing.motion.duration) finishAnimation(true);
     }
-    Scene.render(now,playing?playing.motion.frame(playing.time):Motion.rest(shown));
+    const frame=playing?playing.motion.frame(playing.time):Motion.rest(shown);
+    Scene.render(now,frame);
+    RoomSound.frame(frame.actors);
   }
   function animate(motion,replay=false) {
     if(document.hidden||!home)return Promise.resolve(false);
@@ -96,7 +98,7 @@
     finishAnimation(false);lock(false);
     switching?.abort();switching=null;lightAttempt=null;lamp.disabled=false;waking=false;
     arrival=null;wakeId++;replayJob?.controller.abort();replayJob=null;replayBar.hidden=true;
-    release.close();Today.clear();Festival.clear();Warm.cancel();HomeLights.set(true,true);
+    RoomSound.leave();release.close();Today.clear();Festival.clear();Warm.cancel();HomeLights.set(true,true);
     Shared.clear();
     resident.close();options.close();choices.replaceChildren();
     $('#note').value=$('#mood').value=$('.record').textContent='';
@@ -132,6 +134,7 @@
     Festival.update(home);
     paintLamp(!primed);
     HomeWeather.set(home.weather?.weather??'rain',redraw);
+    RoomSound.setWeather(home.weather?.weather??'rain');
     $('#forecast').textContent=weathers[home.weather?.weather??'rain'];
     if(!playing&&!locked)settle();
     if(primed)Warm.schedule(desired(),me(),inOrder());
@@ -629,7 +632,7 @@
         const saved=await db.setWeather(key,v,token('weather:'+key+':'+v));
         if(run!==epoch)return;
         refreshId++;home.weather=saved;
-        HomeWeather.set(saved.weather,redraw);
+        HomeWeather.set(saved.weather,redraw);RoomSound.setWeather(saved.weather);
         $('#forecast').textContent=weathers[saved.weather];
         options.close();redraw();
         if(cloud)await poll();
@@ -723,7 +726,9 @@
     primed=true;entry.hidden=true;$('#opening').hidden=true;
     root.hidden=false;$('#house').textContent='我的小屋';
     lock(cloud);settle();
-    Scene.render(performance.now(),Motion.rest(shown));
+    const initial=Motion.rest(shown);
+    Scene.render(performance.now(),initial);
+    RoomSound.frame(initial.actors);RoomSound.enter(notice);
     Scene.load('boba').then(redraw).catch(()=>{});
     Warm.schedule(shown,me(),inOrder());
     if(!home.pending.length)notice(cloud?'点自己设置状态，点对方互动':'轻点小人或家具，探索小屋',4800);

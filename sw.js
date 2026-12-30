@@ -1,26 +1,27 @@
 'use strict';
 // Build with node tests/pwa-assets.cjs --write. The shell is required, the
-// public sprites below it are cached only when used or requested at idle.
+// public sprites and sounds are cached on demand or when requested at idle.
 // BEGIN PUBLIC
 const files = {
-  "index.html": "6CqRHyLV8XX5kVK4yfpY/i//MgFFu30xfFp1sUq4V3w=",
+  "index.html": "O2jkUaXibIbJYSyFZ4HGmZSp8iCJaOgS0ytukfGlK9o=",
   "manifest.webmanifest": "3m9XSOFx3EMQUO4r1TZ+o4kF2yCOHaEbuxm/3B3cZFQ=",
   "install.js": "WVII3PBY28Z8Jz5WvwBGJlgaTafRJHzsYUe2SanWdxo=",
   "motion.js": "a+NLMNM4pk3GKn0zVp4NB2SfVNxF1aw4NAJK09XNMzw=",
-  "scene.js": "oIrQAeRoL32aQR5asDq85H1eQ9kaydMhZcscfPoyQuA=",
-  "room.js": "o99fCAZ5ZcUzlJcBhyULgsl1wHeAMQmKt5OFWpwTo6c=",
+  "scene.js": "gRdvc7QjXNeTJ/BP+71AaAQ7a8pyCWLraR+cwZ8E+E8=",
+  "room.js": "MWPHcZzDbB7fJEg5UCXtIg9bM1303XUHXcR3fecop60=",
   "extra-atlas.js": "Hw7rMKBdoVYUnqM3NnqwS/JL6OOJKTCPUIK6F9nFioQ=",
-  "pair-atlas.js": "Qojz/GZctp4b0MiFIW4P0NnI3W1MHFDEumi6tyY+pSo=",
+  "pair-atlas.js": "n9jYe4LByZO9ssNRB2OGi9ZMHQC63G+tGHthAX21Wac=",
   "data.js": "YXf8vgg+MP9IMXQWveT4bN5JkPdjYz2NsYhI0zTXMPY=",
-  "weather.js": "IlDEmLXh/boLPmW3eYDf7DuRG8sx4TpRUcztPHQ8nyo=",
+  "weather.js": "fwa73SqtKiCK5ev/hyT0IB+MH2NZ533RfOvEMROO3j4=",
   "shared.js": "/Bfys2TnN9lORcvqyC4Y/ZjYj2i+DT3FqGRFnFNOOEo=",
-  "room.css": "e/sPe0mwP3glD/GVjIKf7pnMpsMDkhPgQ4wHhrZLz7M=",
+  "room.css": "HNo/h+JhM4H+FIqEm6M9U6FNrUlTiOZyYmrbiI6h3Lc=",
   "shared.css": "ZSJSWPT1b2jH0N/0KTbeCP0Jkf0rILOaXBUw8bR3/zQ=",
   "lights.js": "Wtn8bMV5e9l4aH0c5b/UJK6pYI07Bzw/c0J0N4F8spY=",
   "queue.js": "9zzD9ddrZS2/pMwCYrYQAh39pghLA3py47YIf7PUBKE=",
   "festival.js": "udTyEEI3y/rZMmF7kbrR9ZuiFqUIYyLGS9BIYm5fNqE=",
   "warm.js": "KTYC1jn/6hWe/3DB4N9Pq/QaMXUrQ/ELL6TUudwyWCU=",
   "moments.js": "AEt/55uSGZ6HHAPzIWCUIOIuqnIXXjqnymZiT6ujmlk=",
+  "audio.js": "OrvS4SJRJDBfrsdVJaz1qcyLksSNCvzsh2MrxOJ+Zpg=",
   "art/room.webp": "Q9UtXqQsZOrthUCuKqKDCyT2H9t95HRUi9KYwReNZDM=",
   "art/sky.webp": "dBTgFyqnBxAIkU1sUb+45S0cBi75twL+GDMalkebbhA=",
   "art/boba.webp": "lKfGVCLJbzcfuthvg6uV4WCcpBM/2YCfrjDgnnYspuY=",
@@ -34,8 +35,8 @@ const lazy = {
   "art/duo.webp": "UjUaNI5d8heMB0QmsWiHu54ieRq9AqYySjJMzC64Fvk=",
   "art/bed.webp": "B3FLNXkqELBTCukqin7h8QA+JCnDIPD1KcspEJDBreE=",
   "art/sofa.webp": "5jpGf8xvcmGnkUJYplTaQC4iVPx+dIHsIS/qubT/A1M=",
-  "art/desk.webp": "n1ZHZNh6l0q9+IN9mzmNeZbtuGf/k6peiPP4rTLFIYE=",
-  "art/table.webp": "MNJnHGgNgtb5rk6mBRGKcvZk4qYGpJpVSvcDNdkpz1A=",
+  "art/desk.webp": "aev+W1HG6VmAo4cdUdpuxBt8vyPw9IcDAX/evxeaVjk=",
+  "art/table.webp": "EWQLjVlt97bMWplpGec/kOYi+/qaTVuYb3G1TI13MUo=",
   "art/sleep.webp": "2PF6qiNJyiL3XTnEOPlEhmZS5S5vBFT+cvjWSu/nJTc=",
   "art/floor.webp": "TlmdtW9ujxXzz9N1PaRlWgprr+c/NHUuJYrc98y59tc=",
   "art/standing.webp": "mV82eVNYtgRq7PM3DmDedR56lFiZk1kDPYcj2m4I/Ig=",
@@ -64,6 +65,12 @@ const lazy = {
   "art/read1.webp": "IiNxliNYzgGiAdmRi9fU48x9mI444/PYr3/arXp+Kmo=",
   "art/play0.webp": "eh0eYvDL3njoxIzi0xXAUhQhNeb5hn5IeIIj59gx4zk=",
   "art/play1.webp": "J2qpZwnPrg5KcgmxnX+j1tDX9fKmZgFo6EZVbMga90E=",
+  "audio/keys.m4a": "RDCE9O8V5Zg4rYhBLWYtm5fjlZzFs+1w59grmvyb7X0=",
+  "audio/paper.m4a": "+0mIWA/N0jiHRl6jW9sfikCYdPWVMGkIL0sVdpGnGkU=",
+  "audio/bird.m4a": "jfyOGVUbYar5WIFMyV6/x2K6t41n+Fr5CPnARGbXgUY=",
+  "audio/breeze.m4a": "GqI0u6JxKOBd31IfWeQTpTY8U5RxH0DKnuwhSNK/vps=",
+  "audio/rain.m4a": "5k3i6Z0aXACSt7LvbdnXGFOL2PelPhpmSUfUlsiBupo=",
+  "audio/snow.m4a": "bnwAC44bMRthH4f54XOv4iOfB+WZQ6A42vHMykhfPSo=",
   "cover.webp": "C3NOsaE+zRElIlquLzBx0MjQe0Pl1voSb+nxE/GzVz8="
 };
 // END PUBLIC
@@ -74,7 +81,7 @@ const resources=new Map();
 for(const [path,digest] of Object.entries({...files,...lazy})) {
   const url=new URL(path,base).href;
   resources.set(url,{url,key:url+'?rev='+encodeURIComponent(digest),
-    integrity:'sha256-'+digest, lazy:Object.hasOwn(lazy,path)});
+    integrity:'sha256-'+digest,lazy:Object.hasOwn(lazy,path),audio:path.startsWith('audio/')});
 }
 const inFlight=new Map();
 
@@ -83,6 +90,7 @@ async function verified(item,initial,signal) {
     cache:initial?'force-cache':'no-cache',
     credentials:'omit',redirect:'error',integrity:item.integrity,signal
   };
+  if(initial&&item.audio)options.priority='low';
   // A newly installed page may already have these assets in the HTTP cache.
   // A stale HTTP response fails SRI, so retry with revalidation before giving up.
   let response;
@@ -92,11 +100,11 @@ async function verified(item,initial,signal) {
     if(!initial||!navigator.onLine||signal?.aborted) throw error;
     response=await fetch(item.url,{...options,cache:'no-cache'});
   }
-  if(!response.ok) throw Error('公开资源获取失败');
+  if(response.status!==200) throw Error('公开资源获取失败');
   return response;
 }
 
-// An idle warm-up and an immediate tap can request one sheet together. State
+// An idle warm-up and an immediate tap can request the same resource. State
 // stays in the active worker, so tabs share one verified request per revision.
 async function asset(item,initial=false) {
   const cache=await caches.open(cacheName);
@@ -107,13 +115,13 @@ async function asset(item,initial=false) {
     // Release a stalled lazy fetch before a later user retry can join it.
     // Installation retains its original lifecycle and is never cut short here.
     const controller=item.lazy?new AbortController():null;
-    const timer=controller&&setTimeout(()=>controller.abort(),10000);
+    const timer=controller&&setTimeout(()=>controller.abort(),item.audio?45000:10000);
     pending=(async()=>{
       const response=await verified(item,initial,controller?.signal);
       try {
         await cache.put(item.key,response.clone());
       } catch(error) {
-        // A quota failure must not make a downloaded sprite unusable.
+        // A quota failure must not make a downloaded resource unusable.
         if(!item.lazy) throw error;
       }
       return response;
@@ -148,13 +156,16 @@ self.addEventListener('fetch',event=>{
   event.respondWith(asset(item));
 });
 
-// A first visit is not controlled until reopening. Reuse the browser's HTTP
-// cache to seed sprites for the next visit without taking control mid-session.
+// A first visit can ask the active worker for a file before it has control.
+// Confirm storage for audio so the page can read it without a second transfer.
 self.addEventListener('message',event=>{
-  const {type,name}=event.data||{};
-  if(type!=='warm' || typeof name!=='string'||!/^[a-z0-9-]+$/.test(name)) return;
-  const item=resources.get(new URL('art/'+name+'.webp',base).href);
-  if(!item?.lazy)return;
-  event.waitUntil(asset(item,true).then(()=>event.ports[0]?.postMessage(true),
-    ()=>event.ports[0]?.postMessage(false)));
+  const {type,name}=event.data||{},sound=type==='sound';
+  if(!sound&&type!=='warm')return;
+  const reply=ok=>event.ports[0]?.postMessage(ok);
+  if(typeof name!=='string'||!/^[a-z0-9-]+$/.test(name))return reply(false);
+  const path=sound?'audio/'+name+'.m4a':'art/'+name+'.webp';
+  const item=resources.get(new URL(path,base).href);
+  if(!item?.lazy)return reply(false);
+  event.waitUntil(asset(item,true).then(()=>sound?caches.match(item.key,{cacheName}):true)
+    .then(hit=>reply(!!hit),()=>reply(false)));
 });
