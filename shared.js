@@ -257,7 +257,7 @@
   }
   function open(surface) {
     if (!home || !api.canOpen() || screen) return;
-    const heading=elt('strong','',spots[surface][0]);
+    const heading=elt('strong','',surface==='calendar'?'纪念日与生日':spots[surface][0]);
     heading.id='shared-heading';
     const header=elt('header');
     header.append(heading,button('收起',dismiss,'close'));
@@ -304,11 +304,13 @@
         const info=countdown(item.local_date,item.yearly,s.today);
         const row=elt('article','sh-date');
         const label=elt('div');
-        label.append(elt('b','',item.title),elt('small','',info.target+(item.yearly?'  每年':'')));
+        const kind=item.kind==='birthday'?'生日':'纪念日';
+        label.append(elt('span','sh-kind',kind),elt('b','',item.title),
+          elt('small','',info.target+(item.yearly?'　每年':'')));
         row.append(label,elt('b','sh-days',info.label));
         feed.append(row);
       }
-      if (!feed.childElementCount) feed.append(elt('p','sh-empty','还没有纪念日。'));
+      if (!feed.childElementCount) feed.append(elt('p','sh-empty','还没有纪念日或生日。'));
     } else if (surface==='frame') {
       const current=elt('article','sh-current');
       if (currentFrame) current.append(tile(s,currentFrame),elt('small','','当前相框'));
@@ -450,21 +452,40 @@
     });
   }
   function calendarForm(s) {
+    const kind=elt('fieldset','sh-kinds');
+    kind.append(elt('legend','sr','日期类型'));
+    for (const [value,name] of [['anniversary','纪念日'],['birthday','生日']]) {
+      const label=elt('label');
+      const radio=elt('input');
+      radio.type='radio';
+      radio.name='kind';
+      radio.value=value;
+      radio.checked=value==='anniversary';
+      label.append(radio,elt('span','',name));
+      kind.append(label);
+    }
     const title=elt('input');
-    title.placeholder='纪念日名称';
-    title.setAttribute('aria-label',title.placeholder);
     title.required=true;
     const date=elt('input');
     date.type='date';
     date.required=true;
-    date.setAttribute('aria-label','纪念日日期');
     const repeat=elt('select');
     repeat.required=true;
     repeat.setAttribute('aria-label','重复方式');
     repeat.append(new Option('重复方式',''),new Option('一次','once'),new Option('按年','yearly'));
     const line=elt('div','sh-date-inputs');
     line.append(date,repeat);
-    s.form.append(elt('small','','按北京时间计算'),title,line,submit('添加纪念日'));
+    const add=submit('');
+    s.form.append(kind,title,line,elt('small','','按北京时间计算'),add);
+    function updateLabels() {
+      const name=s.form.elements.kind.value==='birthday'?'生日':'纪念日';
+      title.placeholder=name+'名称';
+      title.setAttribute('aria-label',title.placeholder);
+      date.setAttribute('aria-label',name+'日期');
+      add.textContent='添加'+name;
+    }
+    updateLabels();
+    kind.addEventListener('change',updateLabels);
     s.form.addEventListener('input',()=>{s.attempt=null;s.status.textContent='';});
     s.form.addEventListener('submit',event=>{
       event.preventDefault();
@@ -472,8 +493,10 @@
         s.status.textContent='请填写名称和有效日期。';
         return;
       }
-      commit(s,'day',token=>api.saveAnniversary(title.value,date.value,repeat.value==='yearly',token),'已添加纪念日');
+      const type=s.form.elements.kind.value;
+      commit(s,'day',token=>api.saveAnniversary(title.value,date.value,repeat.value==='yearly',token,type),
+        type==='birthday'?'已添加生日':'已添加纪念日');
     });
   }
-  window.Shared={init,update,clear,draw};
+  window.Shared={init,update,clear,draw,beijingDate};
 })();

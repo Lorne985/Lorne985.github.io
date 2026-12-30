@@ -18,6 +18,7 @@
   <script defer src="./install.js"></script>
 </head>
 <body>
+  <div id="opening" hidden role="status"><span>正在进屋…</span></div>
   <section id="entry" hidden aria-label="登录小屋">
     <form id="access" method="post">
       <h1>回到小屋</h1>
@@ -30,17 +31,36 @@
   </section>
   <main class="home" id="appRoot" aria-label="双人小屋" hidden>
     <div class="scene">
-      <canvas width="940" height="1672" aria-label="双人小屋，点击小人查看状态，点家具安排活动，点窗户换天气。"></canvas>
+      <canvas width="940" height="1672" aria-label="双人小屋，点击小人查看状态，点家具安排活动，点窗户换天气，点床边台灯开关灯。"></canvas>
       <button type="button" class="person" aria-label="男生" data-id="0" aria-haspopup="dialog" hidden></button>
       <button type="button" class="person" aria-label="女生" data-id="1" aria-haspopup="dialog" hidden></button>
     </div>
     <nav id="toolbar" aria-label="小屋">
       <button id="house" aria-haspopup="dialog">小屋</button>
+      <button id="syncQueue" type="button" aria-live="polite" aria-haspopup="dialog" hidden></button>
       <button id="forecast" aria-haspopup="dialog">窗外</button>
     </nav>
+    <div id="replayBar" hidden><span role="status"></span><button id="later">稍后看</button></div>
     <button id="pending" hidden aria-haspopup="dialog"></button>
     <p id="hint" role="status">正在进屋…</p>
     <div class="sr" aria-live="polite" id="feedback"></div>
+    <dialog id="release" aria-labelledby="releaseTitle">
+      <div class="letter-top" aria-hidden="true">
+        <canvas width="112" height="112"></canvas>
+        <span class="tiny-heart"></span>
+        <canvas width="112" height="112"></canvas>
+      </div>
+      <h2 id="releaseTitle">小屋更新啦</h2>
+      <ul>
+        <li>坐着也能抱抱、摸头、牵手和亲亲。睡着了，就轻轻亲一下额头。</li>
+        <li>错过的互动会依次回放，也能稍后看。</li>
+        <li>点床边台灯，一起开灯、关灯。点小人能看今天的状态，桌上也换成了奶茶。</li>
+        <li>跨年烟花、纪念日花瓣、生日烛光。</li>
+        <li>切状态、发互动，小人先动起来。断网后点「待重试」继续同步。</li>
+      </ul>
+      <p class="signature">--爱你的臭宝</p>
+      <button type="button" id="acceptUpdate" class="primary">知道啦</button>
+    </dialog>
     <dialog id="resident" aria-labelledby="current">
       <header>
         <canvas class="portrait" width="112" height="112" aria-hidden="true"></canvas>
@@ -48,6 +68,8 @@
         <button type="button" class="close">收起</button>
       </header>
       <div class="record" hidden></div>
+      <button type="button" id="history" aria-haspopup="dialog">今天的状态</button>
+      <button type="button" id="resolveState" hidden>核对未提交的状态</button>
       <div id="edit">
         <fieldset id="activity"><legend>切换活动</legend></fieldset>
         <div class="words"><input id="mood" aria-label="心情" placeholder="心情"><input id="note" aria-label="短句" placeholder="给对方留一句话"></div>
@@ -55,9 +77,14 @@
       </div>
       <fieldset id="together">
         <legend>双人互动</legend>
-        <button value="hug">拥抱</button><button value="pat">摸头</button><button value="hold">牵手</button>
+        <button value="hug">拥抱</button><button value="pat">摸头</button><button value="hold">牵手</button><button value="kiss">亲亲</button>
       </fieldset>
       <p class="error" role="status"></p>
+    </dialog>
+    <dialog id="timeline" aria-labelledby="historyTitle">
+      <header><strong id="historyTitle">今日状态</strong><button class="close">收起</button></header>
+      <small>北京时间 · 最新在前</small>
+      <div class="moments" role="status"></div>
     </dialog>
     <dialog id="options" aria-labelledby="optionsTitle">
       <header><strong id="optionsTitle"></strong><button class="close" type="button">收起</button></header>
@@ -72,7 +99,13 @@
   <script src="extra-atlas.js"></script>
   <script src="weather.js"></script>
   <script src="shared.js"></script>
+  <script src="festival.js"></script>
+  <script src="lights.js"></script>
+  <script src="pair-atlas.js"></script>
+  <script src="moments.js"></script>
   <script src="scene.js"></script>
+  <script src="warm.js"></script>
+  <script src="queue.js"></script>
   <script src="room.js"></script>
 </body>
 </html>

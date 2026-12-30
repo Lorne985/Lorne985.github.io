@@ -37,6 +37,12 @@ dialog.shared-sheet, dialog.shared-viewer {
 .sh-form textarea { resize:none; }
 .sh-date-inputs,.sh-actions { display:grid; gap:10px; grid-template-columns:1.25fr 1fr; min-width:0; }
 .sh-date-inputs { grid-template-columns:minmax(0,1.5fr) minmax(94px,1fr); }
+.sh-kinds { margin:0; gap:4px; padding:3px; background:#edd6b6; border-radius:11px; }
+.sh-kinds label { position:relative; cursor:pointer; }
+.sh-kinds span { display:grid; place-items:center; min-height:40px; border-radius:8px; color:#784633; font-size:15px; }
+.sh-kinds input[type=radio] { position:absolute; opacity:0; margin:0; inset:0; cursor:pointer; }
+.sh-kinds input:checked + span { background:#fffbef; color:#6b361e; font-weight:bold; box-shadow:0 1px 3px #61362233; }
+.sh-kinds input:focus-visible + span { outline:2px solid #a6512b; }
 .sh-form input[type="date"] { appearance:none; -webkit-appearance:none; }
 .sh-form select { padding-inline:6px; }
 .shared-sheet button.sh-submit { color:#fff8e6; border-color:#784132; background:#8e4936; box-shadow:0 2px #623124; }
@@ -60,6 +66,7 @@ dialog.shared-sheet, dialog.shared-viewer {
 }
 .sh-post:last-child,.sh-date:last-child { border-bottom:0; padding-bottom:2px; }
 .sh-date { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.sh-kind { display:inline-block; margin-right:6px; background:#f8d6b3; padding:2px 5px; border-radius:5px; color:#743e27; font-size:12px; vertical-align:1px; }
 .sh-date small { margin-top:3px; }
 .sh-days { color:#964835; white-space:nowrap; font-size:15px; }
 .sh-post p { white-space:pre-wrap; margin-top:4px; line-height:1.65; user-select:text; -webkit-user-select:text; }
@@ -90,3 +97,22 @@ dialog.shared-viewer {
   .shared-sheet[open] { display:block; }
   .sh-feed { overflow:visible; }
 }
+/* The celebration remains registered to the room, including on taller screens. */
+.scene > canvas.fest-art {
+  position:absolute; inset:0; z-index:4;
+  image-rendering:pixelated; pointer-events:none;
+}
+dialog.fest-bar {
+  inset:auto 0 max(16px,env(safe-area-inset-bottom)) 0;
+  width:max-content; padding:2px 6px 2px 17px;
+  border:1px solid #ffda9c; outline:none; border-radius:26px;
+  background:#371d22f5; box-shadow:0 3px 12px #230e1844;
+  color:#ffefc8; font-size:16px; letter-spacing:.08em;
+}
+dialog.fest-bar::backdrop { background:none; }
+dialog.fest-bar button {
+  color:#ffdbb2; background:none; font-size:13px; box-shadow:none; border:0;
+  margin-left:10px; min-width:48px; min-height:44px; border-radius:22px;
+}
+dialog.fest-bar button:focus-visible {outline:1px solid #f1c296;outline-offset:-4px}
+@media (prefers-reduced-motion: reduce) {dialog.fest-bar[open] {animation:none}}

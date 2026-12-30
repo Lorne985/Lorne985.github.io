@@ -117,10 +117,13 @@ window.HomeData = (() => {
         return data;
       },
       revision:()=>rpc('revision'),
-      setState:(_slot,{activity,mood,note},version,id)=>rpc('state',{p_activity:activity,p_mood:mood,p_note:note,p_expected_version:version,p_request_id:id}),
+      sync:(revision,post,signal)=>rpc('sync',{p_revision:revision,p_post:post},signal),
+      today:()=>rpc('today'),
+      setLight:(on,version,id,signal)=>rpc('light',{p_on:on,p_expected_version:version,p_request_id:id},signal),
+      setState:(_slot,{activity,mood,note},version,id,signal)=>rpc('state',{p_activity:activity,p_mood:mood,p_note:note,p_expected_version:version,p_request_id:id},signal),
       setWeather:(weather,version,id)=>rpc('weather',{p_weather:weather,p_expected_version:version,p_request_id:id}),
       send:(kind,id,signal)=>rpc('send',{p_kind:kind,p_request_id:id},signal),
-      ack:id=>rpc('ack',{p_event_id:id}),
+      ack:(id,signal)=>rpc('ack',{p_event_id:id},signal),
       async publishPost(body,photo,id) {
         const at=epoch;
         let photoId=null;
@@ -136,7 +139,7 @@ window.HomeData = (() => {
       },
       readPhoto:(id,size)=>call(storage+'authenticated/'+bucket+roomId+'/'+id+'/'+size+'.jpg'),
       setFrame:(id,v,r)=>rpc('frame',{p_photo_id:id,p_expected_version:v,p_request_id:r}),
-      saveAnniversary:(title,date,yearly,id)=>rpc('date',{p_title:title,p_local_date:date,p_yearly:yearly,p_request_id:id}),
+      saveAnniversary:(title,date,yearly,id,kind)=>rpc(kind==='birthday'?'birthday':'date',{p_title:title,p_local_date:date,p_yearly:yearly,p_request_id:id}),
     };
   }
   return {cloud};

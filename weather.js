@@ -135,5 +135,5 @@ window.HomeWeather = (() => {
     ctx.fillRect(0,0,940,1550);
     ctx.restore();
   }
-  return {set,draw,light};
+  return {set,draw,light,exterior,daylight};
 })();

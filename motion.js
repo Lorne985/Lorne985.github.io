@@ -119,7 +119,30 @@ const Motion = (() => {
     return [start,...via,dest];
   }
 
+  // Compare furniture, not the activity name: reading and playing both use the sofa.
+  const sharedPlace={work:'desk',sleep:'sleep',read:'sofa',eat:'table',sad:'floor'};
+  function interactionPlace(activities,leader) {
+    const area=group(activities[1-leader]);
+    if(group(activities[leader])===area)return sharedPlace[area];
+    return area==='sleep'?'visitor':'standing';
+  }
   function together(activities,leader,kind) {
+    const place=interactionPlace(activities,leader);
+    const playTime=kind==='hold'?2580:2240;
+    if (place!=='visitor' && place!=='standing') {
+      // Begin and end with each resident's own pose. The two-person keyframes
+      // between these phases share the seat anchors, with no route or exit.
+      const duration=2*step+playTime;
+      return {
+        target:activities.slice(), duration,
+        frame(t) {
+          const edge=Math.min(t,duration-t);
+          if (edge<=0) return rest(activities);
+          if (edge<step) return {...rest(activities), turn:ease(edge/step), place, leader};
+          return {action:kind,leader,place,progress:clamp((t-step)/playTime)};
+        }
+      };
+    }
     const recipient=1-leader;
     const activity=activities[recipient];
     const area=group(activity);
@@ -131,14 +154,13 @@ const Motion = (() => {
     const restTime=asleep||activity==='unset'?0:step;
     const reach=step+trip.duration;
     const arrival=reach+restTime;
-    const playTime=kind==='hold'?2580:2240;
     const duration=arrival*2+playTime;
     return {
       target:activities.slice(),duration,
       frame(t) {
         const returning=t>=arrival+playTime;
         if (!returning && t>=arrival) {
-          return {action:kind,leader,progress:clamp((t-arrival)/playTime),
+          return {action:kind,leader,place,progress:clamp((t-arrival)/playTime),
             where, sleeper:asleep?seated(recipient,activity):null};
         }
         // Reverse the approach after the action, without changing user state.
@@ -157,6 +179,6 @@ const Motion = (() => {
     };
   }
   const rest = activities => ({actors:activities.map((a,i)=>seated(i,a))});
-  return {rest,change,together,meet,group};
+  return {rest,change,together,meet,group,interactionPlace};
 })();
 if (typeof module!=='undefined') module.exports=Motion;

@@ -8,8 +8,8 @@
   const cloud=true;
   const slots=['A','B'];
   const labels={work:'工作',study:'学习',sleep:'睡觉',nap:'午休',read:'看书',tv:'看电视',
-    phone:'玩手机',daydream:'发呆',eat:'吃饭',coffee:'喝咖啡',play:'打游戏',slack:'摸鱼',sad:'不开心',miss:'想你了'};
-  const actions={hug:'拥抱',pat:'摸头',hold:'牵手'};
+    phone:'玩手机',daydream:'发呆',eat:'吃饭',coffee:'喝奶茶',play:'打游戏',slack:'摸鱼',sad:'不开心',miss:'想你了'};
+  const actions={hug:'拥抱',pat:'摸头',hold:'牵手',kiss:'亲亲'};
   const weathers={sunny:'晴天',cloudy:'阴天',rain:'雨天',snow:'雪天'};
   const stamp=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const stateLabel=a=>a==='unset'?'未设置':(['sad','miss'].includes(a)?labels[a]:labels[a]+'中');
@@ -18,10 +18,11 @@
   let shown=['work','read'],playing=null,dirty=true,last=-Infinity,locked=false;
   let timer,tipTimer,waitingAck=null,attempt;
   const sendWaitMs=10000;
-  let sending=null;
+  let sending=null,outbox=null;
   const redraw=()=>{dirty=true;};
   const me=()=>slots.indexOf(home.slot);
-  const record=i=>home?.states.find(s=>s.slot===slots[i]);
+  const stored=i=>home?.states.find(s=>s.slot===slots[i]);
+  const record=i=>(outbox&&i===me()?outbox.preview():null)??stored(i);
   const desired=()=>slots.map((_,i)=>record(i)?.activity??(cloud?'unset':['work','read'][i]));
   const nameOf=i=>cloud?(i===me()?'我':'对方'):['男生','女生'][i];
   const canOpen=()=>!!home&&!locked&&!playing&&!root.hidden;
@@ -35,7 +36,7 @@
   }
   function inboxBadge(){
     const next=home?.pending[0];
-    pending.hidden=!next||!hint.classList.contains('quiet');
+    pending.hidden=!!replayJob||!next||!hint.classList.contains('quiet');
     pending.textContent=next?'待看互动  '+home.pending.length+'  ·  '+actions[next.kind]:'';
   }
   function position(){
@@ -52,6 +53,7 @@
     for(const el of document.querySelectorAll('#resident button,#resident input,#options button'))
       el.disabled=value;
     pending.disabled=value;
+    syncButton.disabled=value;
   }
   function settle() {
     if(!home)return;
@@ -84,23 +86,28 @@
   }
   function stopPrivateView(reason) {
     if(home&&cloud)for(const kind of Object.keys(actions))sessionStorage.removeItem(sendKey(kind));
+    window.removeEventListener('beforeunload',beforeLeaving);
+    outbox?.clear();outbox=null;needSync=false;syncPanel=false;
+    syncButton.hidden=true;syncButton.textContent='';
     sending?.controller.abort();
     sending=null;
     epoch++;refreshId++;clearInterval(timer);clearTimeout(tipTimer);
     root.hidden=true;home=null;primed=false;waitingAck=null;attempt=null;
     finishAnimation(false);lock(false);
+    switching?.abort();switching=null;lightAttempt=null;lamp.disabled=false;waking=false;
+    arrival=null;wakeId++;replayJob?.controller.abort();replayJob=null;replayBar.hidden=true;
+    release.close();Today.clear();Festival.clear();Warm.cancel();HomeLights.set(true,true);
     Shared.clear();
     resident.close();options.close();choices.replaceChildren();
     $('#note').value=$('#mood').value=$('.record').textContent='';
     $('#feedback').textContent='';pending.hidden=true;
     $('.scene canvas').getContext('2d').clearRect(0,0,940,1672);
-    entry.hidden=false;resetForm();
+    $('#opening').hidden=true;entry.hidden=false;resetForm();
     $('#entryMessage').textContent=reason==='NOT_MEMBER'?'这个账号还没有绑定小屋。':reason||'请重新登录。';
   }
 
   function describe(error) {
     if (error.message==='SEND_ASSET_TIMEOUT')return '动作加载超时，本次未发送。请重试。';
-    if (error.message==='SEND_UNCONFIRMED')return '发送结果未确认。请点“重试'+actions[error.kind]+'”核对这次互动。';
     if (error.message==='VERSION_CONFLICT')return '另一端已经更新，请收起后重新打开再保存。';
     if (error.message==='PARTNER_NOT_BOUND')return '对方还没有绑定这间小屋。';
     if (error.message==='NOT_MEMBER')return '这个账号还没有绑定小屋。';
@@ -113,45 +120,56 @@
     return '请求未确认，请检查网络后重试。';
   }
   async function accept(snapshot,run,serial) {
-    if(run!==epoch||serial!==refreshId)return;
+    if(run!==epoch||serial!==refreshId)return false;
     if(home&&cloud&&snapshot.slot!==home.slot)throw Error('SESSION_CHANGED');
-    if(home&&snapshot.revision<home.revision)return;
+    if(home&&snapshot.revision<home.revision)return false;
     const next=slots.map((slot,i)=>snapshot.states.find(s=>s.slot===slot)?.activity??(cloud?'unset':['work','read'][i]));
     await Scene.prepare(next).catch(()=>{throw Error('ASSET')});
-    if(run!==epoch||serial!==refreshId)return;
+    if(run!==epoch||serial!==refreshId)return false;
     home=snapshot;
     if(waitingAck&&home.pending[0]?.id!==waitingAck)waitingAck=null;
     Shared.update(home);
+    Festival.update(home);
+    paintLamp(!primed);
     HomeWeather.set(home.weather?.weather??'rain',redraw);
     $('#forecast').textContent=weathers[home.weather?.weather??'rain'];
     if(!playing&&!locked)settle();
+    if(primed)Warm.schedule(desired(),me(),inOrder());
     inboxBadge();
     if(resident.open&&cloud&&selected!==me())profile(selected);
+    return true;
   }
-  async function refresh(light=false) {
-    if(!db||(cloud&&!db.signedIn()))return;
-    const run=epoch;
-    if(light&&home) {
-      const v=await db.revision();
-      if(run!==epoch||!home||v===home.revision)return;
+  async function refresh() {
+    if(!db||(cloud&&!db.signedIn()))return false;
+    const run=epoch,serial=++refreshId;
+    const prior=home;
+    if(!prior||!primed||!cloud)return accept(await db.load(),run,serial);
+    const control=new AbortController();
+    const timerId=setTimeout(()=>control.abort(),sendWaitMs);
+    let delta;
+    try {delta=await db.sync(prior.revision,prior.posts[0]?.id??null,control.signal);}
+    finally {clearTimeout(timerId);}
+    if(run!==epoch||serial!==refreshId)return false;
+    if(!delta.room_id){
+      if(delta.revision!==prior.revision)throw Error('INVALID_SNAPSHOT');
+      return true;
     }
-    const serial=++refreshId;
-    await accept(await db.load(),run,serial);
+    if(delta.room_id!==prior.room_id)throw Error('SESSION_CHANGED');
+    if(!Object.hasOwn(delta,'posts'))delta.posts=prior.posts;
+    return accept(delta,run,serial);
   }
-  async function poll(light) {
-    if(!cloud||document.hidden||!primed||!home)return;
-    try {await refresh(light);$('#house').textContent='我的小屋';}
-    catch {if(home)$('#house').textContent='同步未完成';}
+  async function poll() {
+    if(!cloud||document.hidden||!primed||!home)return false;
+    try {if(!await refresh())return false;$('#house').textContent='我的小屋';return true;}
+    catch {if(home)$('#house').textContent='同步未完成';return false;}
   }
   function onHide() {
+    wakeId++;waking=false;deferPlayback();Festival.interrupt();Warm.cancel();
     if(playing)finishAnimation(false);
   }
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden)onHide();
-    else {redraw();poll(false);}
-  });
+  document.addEventListener('visibilitychange',()=>document.hidden?onHide():wake());
   window.addEventListener('pagehide',onHide);
-  window.addEventListener('pageshow',event=>{if(event.persisted)poll(false)});
+  window.addEventListener('pageshow',e=>{if(e.persisted&&!document.hidden&&!waking)wake()});
   reduced.addEventListener('change',redraw);
 
   function open(dialog) {
@@ -186,15 +204,16 @@
     } catch(error) {
       if(run!==epoch)return;
       if(error.message==='VERSION_CONFLICT')await refresh().catch(()=>{});
+      if(error.name==='AbortError')return;
       if(dialog.open)msg.textContent=describe(error);
       else notice(describe(error),6000);
     } finally {
-      if(run===epoch){lock(false);settle();}
+      if(run===epoch){lock(false);settle();schedule();}
     }
   }
   function profile(i) {
     const r=record(i);
-    $('#who').textContent=nameOf(i)+(r?'　'+stamp.format(new Date(r.updated_at))+' 更新':'');
+    $('#who').textContent=nameOf(i)+(r?.pending?'　'+syncLabel():(r?'　'+stamp.format(new Date(r.updated_at))+' 更新':''));
     $('#current').textContent=stateLabel(desired()[i]);
     const block=$('.record');
     block.textContent=[r?.mood,r?.note].filter(Boolean).join('　');
@@ -211,7 +230,9 @@
     const r=record(i);
     version=r?.version??0;
     const edit=!cloud||i===me();
-    $('#edit').hidden=!edit;
+    const review=edit&&outbox?.reviewing;
+    $('#resolveState').hidden=!review;
+    $('#edit').hidden=!edit||!!review;
     $('#mood').value=edit?r?.mood||'':'';
     $('#note').value=edit?r?.note||'':'';
     profile(i);Scene.portrait(i,$('.portrait'));
@@ -226,18 +247,24 @@
     return runAction(resident,async run=>{
       if(selection==='unset') throw Error('CHOOSE');
       const values={activity:selection,mood:$('#mood').value.trim(),note:$('#note').value.trim()};
-      if(shown[selected]!==selection)
-        await Promise.all([Scene.prepare(shown.map((a,i)=>i===selected?selection:a)),Scene.load('walk')]).catch(()=>{throw Error('ASSET')});
+      const before=shown.slice(),moving=before[selected]!==selection;
+      if(moving) {
+        const next=before.map((a,i)=>i===selected?selection:a);
+        const walking=Motion.group(before[selected])!==Motion.group(selection);
+        await prepareLocal(signal=>walking?Scene.prepareChange(next,signal):Scene.prepare(next,signal),true,run);
+      }
       if(run!==epoch)return;
-      const row=await db.setState(slots[selected],values,version,token(JSON.stringify([values,version])));
-      if(run!==epoch)return;
-      refreshId++;
-      home.states=home.states.filter(s=>s.slot!==row.slot).concat(row);
+      if(!cloud) {
+        const row=await db.setState(slots[selected],values,version,token(JSON.stringify([values,version])));
+        if(run!==epoch)return;
+        refreshId++;
+        home.states=home.states.filter(s=>s.slot!==row.slot).concat(row);
+      }
       resident.close();
-      if(shown[selected]!==selection)await animate(Motion.change(shown,selected,selection));
-      if(run!==epoch)return;
-      feedback.textContent=stateLabel(selection);
-      if(cloud)await poll(false);
+      const animation=moving?animate(Motion.change(before,selected,selection)):null;
+      if(cloud)outbox.enqueue({type:'state',values,version,id:id()});
+      if(animation)await animation;
+      if(run===epoch)feedback.textContent=stateLabel(selection);
     });
   }
   for(const [key,label] of Object.entries(labels)){
@@ -249,87 +276,159 @@
     };
     $('#activity').append(b);
   }
+  $('#history').onclick=()=>{
+    if(canOpen())Today.open(slots[selected],nameOf(selected),labels,db.today);
+  };
   $('#saveState').onclick=saveState;
   people.forEach((b,i)=>b.onclick=()=>openPerson(i));
 
-  // Retain only the unresolved operation ID, scoped to this tab and member.
-  // Reopening the panel or reloading must not turn a retry into another hug.
+  const syncButton=$('#syncQueue');
+  let syncPanel=false,needSync=false;
+  function beforeLeaving(event) {
+    if(!outbox?.count)return;
+    event.preventDefault();
+    event.returnValue=true;
+  }
+  function syncLabel() {
+    switch(outbox.phase){
+      case 'retry':case 'checkFailed':return '待重试';
+      case 'rejected':case 'conflict':return '需确认';
+      case 'checking':return '核对中';
+      default:return '同步中';
+    }
+  }
+  function queueChanged(){
+    if(!home||!outbox)return;
+    const n=outbox.count;
+    syncButton.hidden=!n;
+    syncButton.textContent=n?syncLabel()+' · '+n:'';
+    syncButton.classList.toggle('attention',n>0&&['conflict','retry','checkFailed','rejected'].includes(outbox.phase));
+    if(n)window.addEventListener('beforeunload',beforeLeaving);
+    else window.removeEventListener('beforeunload',beforeLeaving);
+    if(!locked&&!playing)settle();
+    if(resident.open&&selected===me())profile(selected);
+    if(syncPanel&&options.open){
+      if(n)syncDetails();
+      else options.close();
+    }
+    if(!n&&needSync){needSync=false;poll();}
+  }
+  function confirmed(job,row) {
+    if(job.type==='state'){
+      const local=stored(me());
+      if((local?.version??0)<row.version){
+        refreshId++;
+        home.states=home.states.filter(s=>s.slot!==row.slot).concat(row);
+      }
+      needSync=true;
+    }else if(job.legacy){
+      sessionStorage.removeItem(sendKey(job.kind));
+      showRetryLabels();
+    }
+  }
+  function syncDetails(){
+    const job=outbox.head;
+    const phase=outbox.phase;
+    const title=job.type==='send'?actions[job.kind]:stateLabel(job.values.activity);
+    optionTitle(syncLabel()+' · '+outbox.count+' 项');
+    syncPanel=true;
+    const line=r=>[stateLabel(r.activity),r.mood,r.note].filter(Boolean).join('　');
+    if(phase==='conflict'){
+      const saved=stored(me());
+      const seen=saved?.version??0;
+      paragraph('另一台设备更新了状态，已显示云端记录。');
+      paragraph('云端　'+(saved?line(saved):'未设置'));
+      paragraph('未提交　'+line(job.values));
+      choice('保留云端，放弃本条',()=>{options.close();outbox.decide(false);},'wide').id='discardSync';
+      choice('重新提交这条状态',()=>{options.close();outbox.decide(true,seen);},'primary wide').id='confirmSync';
+      return;
+    }
+    paragraph('当前　'+title);
+    if(phase==='rejected'){
+      paragraph(job.reason==='PARTNER_NOT_BOUND'?'对方还没有绑定小屋。':'无法确认这次操作，已停止提交。');
+      choice('放弃本条',()=>{options.close();outbox.decide(false);},'wide').id='discardSync';
+    }else if(phase==='retry'||phase==='checkFailed'){
+      paragraph(phase==='checkFailed'?'状态有冲突，需联网核对云端记录。':'网络未确认，已暂停后续提交。恢复网络后请点重试。');
+      choice('重试',()=>{options.close();outbox.retry();},'primary wide').id='retrySync';
+    }else paragraph('正在按操作顺序同步，你可以继续使用小屋。');
+    paragraph('未确认的内容仅留在本页，刷新或关闭后无法继续提交。');
+  }
+  function showSync(){
+    if(!canOpen()||!outbox?.count)return;
+    syncDetails();open(options);
+  }
+  syncButton.onclick=showSync;
+  $('#resolveState').onclick=()=>{resident.close();showSync();};
+
+  // An older installed version could leave an ambiguous send ID in this
+  // tab. Honor it once, without persisting any of the new pending actions.
   function sendKey(kind) {
     return 'myhome:send:'+home.room_id+':'+home.slot+':'+kind;
   }
+  function previousId(kind){
+    const legacy=cloud&&sessionStorage.getItem(sendKey(kind));
+    return legacy&&!outbox?.has(legacy)?legacy:null;
+  }
   function showRetryLabels() {
-    for(const b of buttons) {
-      const retry=cloud&&sessionStorage.getItem(sendKey(b.value));
-      b.textContent=(retry?'重试':'')+actions[b.value];
-    }
+    for(const b of buttons)b.textContent=(previousId(b.value)?'重试':'')+actions[b.value];
   }
   function progress(text) {
     sending.text=text;
     if(resident.open) {
-      $('#together legend').textContent=text;
+      if(sending.state)$('#saveState').textContent=text;
+      else $('#together legend').textContent=text;
       feedback.textContent=text;
     } else notice(text,sendWaitMs);
   }
   resident.addEventListener('close',()=>{
     if(sending&&!resident.open)progress(sending.text);
   });
-
-  async function prepareAndSend(before,leader,kind,run) {
+  // Only missing art can delay a local animation. Network writes run on
+  // their own clock and never hold the scene's animation lock.
+  async function prepareLocal(load,state,run) {
     const controller=new AbortController();
-    const job=sending={controller};
+    const job=sending={controller,state};
     const legend=$('#together legend'),oldTitle=legend.textContent;
     resident.querySelector('.close').disabled=false;
-    const deadline=Date.now()+sendWaitMs;
     const timeout=setTimeout(()=>controller.abort(),sendWaitMs);
     const interrupted=new Promise((_,reject)=>{
       controller.signal.addEventListener('abort',()=>reject(Error('SEND_TIMEOUT')),{once:true});
     });
-    let sendingRequest=false;
     try {
       progress('正在加载动作…');
-      await Promise.race([Scene.prepareInteraction(before,leader,controller.signal),interrupted]);
-      if(run!==epoch||!cloud)return;
-      if(controller.signal.aborted||Date.now()>=deadline)throw Error('SEND_TIMEOUT');
-      const key=sendKey(kind);
-      const requestId=sessionStorage.getItem(key)||id();
-      sessionStorage.setItem(key,requestId);
-      sendingRequest=true;
-      progress('正在发送'+actions[kind]+'…');
-      const result=await Promise.race([db.send(kind,requestId,controller.signal),interrupted]);
-      if(run!==epoch)return;
-      if(!result?.id||result.kind!==kind)throw Error('UNCONFIRMED');
-      sessionStorage.removeItem(key);
-      showRetryLabels();
-    } catch(error) {
-      if(run!==epoch) return;
-      if(!sendingRequest)throw Error(controller.signal.aborted||error.message==='SEND_TIMEOUT'?'SEND_ASSET_TIMEOUT':'ASSET');
-      showRetryLabels();
-      throw Object.assign(Error('SEND_UNCONFIRMED'),{kind});
-    } finally {
+      await Promise.race([load(controller.signal),interrupted]);
+    }catch{
+      if(run===epoch)throw Error(controller.signal.aborted?'SEND_ASSET_TIMEOUT':'ASSET');
+    }finally{
       clearTimeout(timeout);
       controller.abort();
       if(sending===job) {
         sending=null;
         legend.textContent=oldTitle;
+        $('#saveState').textContent='保存状态';
         feedback.textContent='';
         if(!resident.open){clearTimeout(tipTimer);hint.classList.add('quiet');inboxBadge();}
       }
     }
   }
-
-  async function interaction(leader,kind,run,replay=false) {
+  async function interaction(leader,kind,run) {
     const before=shown.slice();
-    if(replay)await Scene.prepareInteraction(before,leader).catch(()=>{throw Error('ASSET')});
-    else await prepareAndSend(before,leader,kind,run);
+    await prepareLocal(signal=>Scene.prepareInteraction(before,leader,signal,kind),false,run);
     if(run!==epoch)return;
     resident.close();options.close();
     feedback.textContent=actions[kind];
-    return animate(Motion.together(before,leader,kind),replay);
+    const animation=animate(Motion.together(before,leader,kind));
+    if(cloud){
+      const legacy=previousId(kind);
+      outbox.enqueue({type:'send',kind,id:legacy||id(),legacy:!!legacy});
+    }
+    return animation;
   }
   for (const b of buttons) b.onclick=()=>runAction(resident,
     run=>interaction(cloud?me():selected,b.value,run));
 
   function optionTitle(title){
+    syncPanel=false;
     choices.replaceChildren();
     $('#optionsTitle').textContent=title;
     attempt=null;
@@ -343,35 +442,181 @@
     btn.type='button';btn.textContent=text;btn.onclick=handler;btn.className=style;
     choices.append(btn);return btn;
   }
-  function showInbox(){
-    if(!canOpen()||!home.pending.length)return;
-    const event=home.pending[0],confirmOnly=waitingAck===event.id;
-    optionTitle('来自对方的互动');
-    paragraph(stamp.format(new Date(event.occurred_at))+'　'+actions[event.kind]+'\n还有 '+home.pending.length+' 条，按时间先后查看。');
-    choice(confirmOnly?'重试确认':'播放'+actions[event.kind],()=>runAction(options,async run=>{
-      if(event.clip_version!==event.kind+'-01'||!Object.hasOwn(actions,event.kind))throw Error('UNSUPPORTED_CLIP');
-      await refresh();
-      if(run!==epoch)return;
-      if(home.pending[0]?.id!==event.id){options.close();throw Error('STALE');}
-      const leader=slots.indexOf(event.slot);
-      if(leader!==1-me())throw Error('STALE');
+  // One foreground visit owns a finite queue. Polling during a visit may
+  // show an inbox badge, but never steals focus from a user's current task.
+  const replayBar=$('#replayBar'),later=$('#later');
+  let arrival=null, running=false, replayJob=null, wakeId=0, waking=false;
+  const inOrder=()=>home?.pending[0];
+  function deferPlayback() {
+    arrival=null;
+    if(replayJob&&!replayJob.confirming){
+      replayJob.controller.abort();
+      if(playing?.replay)finishAnimation(false);
+    }
+  }
+  later.onclick=deferPlayback;
+  function idle() {return !waking&&canOpen()&&!document.hidden&&!document.querySelector('dialog[open]');}
+  function schedule() {
+    if(running||!idle())return;
+    running=true;
+    const run=epoch;
+    queueMicrotask(async()=>{
+      try {
+        if(run!==epoch||!idle())return;
+        while(idle()&&run===epoch&&arrival?.has(inOrder()?.id)) {
+          const event=inOrder();
+          if(waitingAck===event.id)break;
+          lock(true);
+          try {
+            await replayOne(event,run,true);
+          } catch(err) {
+            arrival=null;
+            if(run===epoch&&err.name!=='AbortError')notice(describe(err),5000);
+            break;
+          } finally {
+            if(run===epoch){lock(false);settle();}
+          }
+          if(inOrder()?.id===event.id)break;
+        }
+        if(run===epoch&&idle()) {
+          arrival=null;
+          while(run===epoch&&idle()&&await Festival.playNext()){}
+        }
+      } finally {
+        running=false;
+        if(home&&(run!==epoch||arrival?.has(inOrder()?.id)))schedule();
+      }
+    });
+  }
+  document.addEventListener('close',schedule,true);
+
+  function enterQueue(){
+    arrival=new Set(home.pending.map(e=>e.id));
+    schedule();
+  }
+  async function wake(){
+    const turn=++wakeId;
+    redraw();
+    if(!cloud||!primed||document.hidden)return;
+    waking=true;
+    await welcome();
+    if(turn!==wakeId)return;
+    const synced=await poll();
+    if(turn!==wakeId)return;
+    waking=false;
+    if(!home||document.hidden)return;
+    if(synced){
+      Warm.schedule(desired(),me(),inOrder());
+      enterQueue();
+    } else schedule();
+  }
+  function bounded(job,action) {
+    if(job.controller.signal.aborted)return Promise.reject(new DOMException('取消','AbortError'));
+    const timerId=setTimeout(()=>{job.timedOut=true;job.controller.abort()},sendWaitMs);
+    const aborted=new Promise((_,reject)=>job.controller.signal.addEventListener('abort',()=>reject(
+      job.timedOut?Error('ASSET'):new DOMException('取消','AbortError')),{once:true}));
+    return Promise.race([action,aborted]).finally(()=>clearTimeout(timerId));
+  }
+  async function replayOne(event,run,automatic) {
+    if(event.clip_version!==event.kind+'-01'||!Object.hasOwn(actions,event.kind))throw Error('UNSUPPORTED_CLIP');
+    if(inOrder()?.id!==event.id)throw Error('STALE');
+    const leader=slots.indexOf(event.slot);
+    if(leader!==1-me())throw Error('STALE');
+    const job=replayJob={controller:new AbortController(),confirming:false};
+    const signal=job.controller.signal;
+    try {
       shown=desired();
-      if(!confirmOnly) {
-        const done=await interaction(leader,event.kind,run,true);
-        if(run!==epoch||!done)return;
+      if(waitingAck!==event.id) {
+        if(!automatic)options.close();
+        hint.classList.add('quiet');
+        pending.hidden=true;
+        replayBar.querySelector('span').textContent=stamp.format(new Date(event.occurred_at))+'　'+actions[event.kind];
+        replayBar.hidden=false;
+        later.hidden=false;
+        const before=shown.slice();
+        try {
+          await bounded(job,Scene.prepareInteraction(before,leader,signal,event.kind));
+        } catch(err) {
+          if(err.name==='AbortError')throw err;
+          throw Error('ASSET');
+        }
+        if(run!==epoch||document.hidden||signal.aborted||inOrder()?.id!==event.id)return;
+        const done=await animate(Motion.together(before,leader,event.kind),true);
+        if(run!==epoch||!done||signal.aborted)return;
         waitingAck=event.id;
       }
       options.close();
-      try {
-        await db.ack(event.id);
-      } catch {throw Error('CONFIRM');}
+      job.confirming=true;
+      pending.hidden=true;replayBar.hidden=false;later.hidden=true;
+      replayBar.querySelector('span').textContent='正在确认已播放…';
+      try {await bounded(job,db.ack(event.id,signal));}
+      catch {throw Error('CONFIRM');}
       if(run!==epoch)return;
-      waitingAck=null;home.pending=home.pending.filter(item=>item.id!==event.id);
-      inboxBadge();await poll(false);
+      waitingAck=null;
+      home.pending=home.pending.filter(item=>item.id!==event.id);
+      // The receipt has committed. Refresh activities in the background:
+      // the next sprite download must not hold the playback controls.
+      poll();
+    } finally {
+      if(replayJob===job) {
+        replayJob=null;replayBar.hidden=true;inboxBadge();
+      }
+    }
+  }
+  function showInbox() {
+    if(!canOpen()||!inOrder())return;
+    const event=inOrder();
+    optionTitle('来自对方的互动');
+    paragraph(stamp.format(new Date(event.occurred_at))+'　'+actions[event.kind]+'\n还有 '+home.pending.length+' 条，按时间先后查看。');
+    choice(waitingAck===event.id?'重试确认':'播放'+actions[event.kind],()=>runAction(options,async run=>{
+      await refresh();
+      if(run!==epoch)return;
+      if(inOrder()?.id!==event.id){options.close();throw Error('STALE');}
+      await replayOne(event,run,false);
     }),'primary wide');
     open(options);
   }
   pending.onclick=showInbox;
+
+  const lamp=document.createElement('button');
+  lamp.className='furnish';lamp.id='lamp';lamp.type='button';
+  $('.scene').append(lamp);
+  let switching=null,lightAttempt=null;
+  function paintLamp(immediate=false) {
+    const on=home.light?.on??true;
+    HomeLights.set(on,immediate);
+    lamp.setAttribute('aria-label',on?'关灯':'开灯');
+    lamp.setAttribute('aria-pressed',String(on));
+    redraw();
+  }
+  lamp.onclick=async()=>{
+    if(!canOpen()||switching)return;
+    const run=epoch,v=home.light?.version??0,on=!(home.light?.on??true);
+    if(lightAttempt?.version!==v)lightAttempt={version:v,id:id()};
+    const ctl=switching=new AbortController();
+    const timeout=setTimeout(()=>ctl.abort(),sendWaitMs);
+    lamp.disabled=true;
+    try {
+      const saved=await db.setLight(on,v,lightAttempt.id,ctl.signal);
+      if(run!==epoch)return;
+      lightAttempt=null;
+      if((home.light?.version??0)<saved.version) {
+        refreshId++;
+        home.light=saved;paintLamp();
+      }
+      feedback.textContent=home.light.on?'灯已打开':'灯已关上';
+      if(!hint.classList.contains('quiet')&&hint.textContent==='灯光未确认，请联网后再点一次。')
+        notice(feedback.textContent,1600);
+    } catch(error) {
+      if(run!==epoch)return;
+      if(error.message==='VERSION_CONFLICT'&&await poll()){
+        if(run===epoch&&home.light.on!==on)notice('灯光刚被修改，请再点一次。');
+      } else if(run===epoch)notice('灯光未确认，请联网后再点一次。');
+    } finally {
+      clearTimeout(timeout);
+      if(switching===ctl){switching=null;lamp.disabled=false;}
+    }
+  };
 
   function openWeather() {
     if(!canOpen())return;
@@ -387,7 +632,7 @@
         HomeWeather.set(saved.weather,redraw);
         $('#forecast').textContent=weathers[saved.weather];
         options.close();redraw();
-        if(cloud)await poll(false);
+        if(cloud)await poll();
       }));
       btn.dataset.weather=key;
       btn.setAttribute('aria-pressed',String(home.weather?.weather===key));
@@ -399,12 +644,13 @@
     if(!canOpen())return;
     optionTitle('双人小屋');
     paragraph('你是'+(me()===0?'男生':'女生')+'。点自己改状态，点对方发互动。');
-    paragraph('点窗户换天气，点家具安排活动。点墙上的留言板、相框、日历或冰箱便签，查看和添加内容。');
+    paragraph('点窗户换天气，点床边台灯开关灯。点家具安排活动。点墙上的留言板、相框、日历或冰箱便签，查看和添加内容。');
     if(cloud){
       choice('立即同步',()=>runAction(options,async run=>{
         await refresh();
         if(run===epoch){options.close();notice('已更新小屋');$('#house').textContent='我的小屋';}
       }));
+      if(outbox?.count)paragraph('还有 '+outbox.count+' 项未确认。退出后，本页无法继续提交这些操作。');
       choice('退出登录',()=>{
         const signout=db.signOut();
         stopPrivateView('已在本机退出。');
@@ -447,18 +693,47 @@
     $('#submitLogin').textContent='进入小屋';
     $('#restart').hidden=true;
   }
+  // The note belongs to this release, independently of SW cache revisions.
+  const release=$('#release'),releaseId='20261230.1',seenReleases=new Set();
+  $('#acceptUpdate').onclick=()=>release.close();
+  async function welcome() {
+    if(!cloud||document.hidden||release.open||!home)return;
+    const run=epoch,key='myhome:release:'+home.room_id+':'+home.slot;
+    if(seenReleases.has(key)||localStorage.getItem(key)===releaseId)return;
+    const display=()=>{
+      if(run!==epoch||document.hidden||release.open||localStorage.getItem(key)===releaseId)return;
+      release.querySelectorAll('canvas').forEach((el,i)=>Scene.portrait(i,el));
+      release.showModal();
+      seenReleases.add(key);
+      try{localStorage.setItem(key,releaseId);}catch{}
+    };
+    if(navigator.locks)await navigator.locks.request(key,{ifAvailable:true},lock=>{if(lock)display()});
+    else display();
+  }
   async function enter(){
     const run=epoch;
+    if(cloud){
+      if(entry.hidden)$('#opening').hidden=false;
+      else $('#entryMessage').textContent='正在进屋…';
+    }
     await Promise.all([Scene.load('room','pose'),refresh()]);
     if(run!==epoch||!home)return;
-    primed=true;entry.hidden=true;
+    if(cloud)outbox=HomeQueue.create({db,slot:home.slot,timeout:sendWaitMs,
+      changed:queueChanged,confirmed,refresh:poll});
+    primed=true;entry.hidden=true;$('#opening').hidden=true;
     root.hidden=false;$('#house').textContent='我的小屋';
-    lock(false);settle();
+    lock(cloud);settle();
     Scene.render(performance.now(),Motion.rest(shown));
+    Scene.load('boba').then(redraw).catch(()=>{});
+    Warm.schedule(shown,me(),inOrder());
     if(!home.pending.length)notice(cloud?'点自己设置状态，点对方互动':'轻点小人或家具，探索小屋',4800);
     else {hint.classList.add('quiet');inboxBadge();}
+    await welcome();
+    if(run!==epoch||!home)return;
+    lock(false);
+    enterQueue();
     clearInterval(timer);
-    if(cloud)timer=setInterval(()=>poll(true),30000);
+    if(cloud)timer=setInterval(()=>poll(),30000);
   }
   function showLogin(){
     resetForm();
@@ -466,6 +741,7 @@
     $('#entryMessage').textContent='请用已绑定的邮箱和密码登录。';
   }
   function retryEntry(err) {
+    $('#opening').hidden=true;
     if(!cloud){root.hidden=false;notice('小屋素材加载失败，请刷新页面。',60000);return;}
     entry.hidden=false;
     if(db?.signedIn()) {
@@ -483,7 +759,7 @@
   }
   $('#restart').onclick=()=>{
     if(db?.signedIn())db.signOut().catch(()=>{});
-    $('#email').closest('label').hidden=false;$('#email').required=true;
+    stopPrivateView();
     showLogin();
   };
   $('#access').onsubmit=async e=>{
@@ -513,6 +789,7 @@
       $('#submitLogin').hidden=true;
       return;
     }
+    Festival.init({onDue:schedule});
     Shared.init({
       canOpen,redraw,notice,refresh,
       publishPost:db.publishPost,readPhoto:db.readPhoto,

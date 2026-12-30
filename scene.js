@@ -36,7 +36,7 @@ window.Scene = (() => {
 
   // Sleep, portraits and unset standing poses share the small heads sheet.
   // Each seated activity loads only the two frames for the requested slot.
-  function prepare(activities) {
+  function prepare(activities,signal) {
     const names=[];
     for (const [id,a] of activities.entries()) {
       if (a==='nap'||a==='sleep'||a==='unset') continue;
@@ -44,17 +44,27 @@ window.Scene = (() => {
       if (!Object.hasOwn(ExtraAtlas,name)) return Promise.reject(new Error('未知活动 '+a));
       names.push(name);
     }
-    return load(...names);
+    return Promise.all(names.map(name=>loadOne(name,signal)));
   }
-  function prepareInteraction(activities,leader,signal) {
-    const names=Motion.group(activities[1-leader])==='sleep'
-      ? ['walk','duo','bed'] : ['walk','duo'];
+  function prepareChange(activities,signal) {
+    return Promise.all([prepare(activities,signal),loadOne('walk',signal)]);
+  }
+  function interactionAssets(activities,leader,kind='hug') {
+    const place=Motion.interactionPlace(activities,leader);
+    if(place==='standing')return ['walk','standing'];
+    if(place!=='visitor')return [place];
+    if(kind==='kiss')return ['walk','visitor'];
+    return kind==='hold'?['walk','bed','duo']:['walk','bed'];
+  }
+  function prepareInteraction(activities,leader,signal,kind='hug') {
+    const names=interactionAssets(activities,leader,kind);
     return Promise.all(names.map(name=>loadOne(name,signal)));
   }
 
   // The origin of each sprite is at the middle of its lower edge.
   function draw(sheet,n,x,y,h,flip=false,c=ctx) {
-    const rect=(atlas[sheet] ?? ExtraAtlas[sheet])[n], w=Math.round(h*rect[2]/rect[3]);
+    const rect=(atlas[sheet] ?? ExtraAtlas[sheet] ?? window.PairAtlas[sheet])[n];
+    const w=Math.round(h*rect[2]/rect[3]);
     c.save();
     c.translate(Math.round(x),Math.round(y));
     if(flip) c.scale(-1,1);
@@ -75,17 +85,40 @@ window.Scene = (() => {
   ];
   const duvet=poly([[492,614],[528,560],[578,533],[612,525],[635,527],[667,539],[701,553],[752,558],[792,570],[818,589],[810,648],[680,687],[510,667]]);
   const armrest=poly([[0,1280],[29,1268],[208,1272],[229,1290],[229,1425],[0,1425]]);
-  // The left cup and its steam are painted into the background. Reuse clean
-  // sections of the same tabletop/bed edge while that cup is in her hands.
-  // The right cup is fully behind the resident on the nearer stool.
+  // The original cups are painted into the room. Restore the tabletop and
+  // vase behind them before drawing the two drinks or putting them in hand.
   const steam=poly([[651,786],[667,774],[676,776],[678,789],[670,796],[678,800],
     [679,811],[672,819],[672,829],[658,831],[646,808],[648,793]]);
   function liftCup() {
     ctx.save();
     ctx.clip(steam);
-    ctx.drawImage(art.room,611,761,40,65,645,772,40,65);
+    ctx.drawImage(art.room,611,761,40,25,645,772,40,25);
+    ctx.drawImage(art.room,611,797,40,24,645,797,40,24);
+    ctx.transform(1,-.16,0,1,645,814);
+    ctx.drawImage(art.room,680,816,18,18,0,7,40,18);
     ctx.restore();
-    ctx.drawImage(art.room,704,824,8,70,635,824,69,70);
+    ctx.drawImage(art.room,680,825,20,6,655,825,20,6);
+    ctx.drawImage(art.room,704,831,8,63,637,831,67,63);
+  }
+  const mug=poly([[744,851],[757,845],[766,844],[766,818],[779,818],[784,846],
+    [790,854],[807,857],[810,890],[793,897],[785,903],[747,903],[742,888]]);
+  function liftRightCup() {
+    ctx.save();
+    ctx.clip(mug);
+    ctx.drawImage(art.room,784,825,22,34,766,817,22,34);
+    ctx.drawImage(art.room,703,844,9,60,741,844,70,60);
+    ctx.translate(1478,0);
+    ctx.scale(-1,1);
+    ctx.drawImage(art.room,714,841,25,49,714,841,25,49);
+    ctx.restore();
+  }
+  function drinks(actors) {
+    const holding=id=>actors?.[id].activity==='coffee'&&actors[id].amount>=.5;
+    if (art.boba||holding(1)) liftCup();
+    if (art.boba||holding(0)) liftRightCup();
+    if (!art.boba) return;
+    if (!holding(1)) {shadow(671,882,22);ctx.drawImage(art.boba,641,806,53,78);}
+    if (!holding(0)) {shadow(777,897,22);ctx.drawImage(art.boba,747,821,53,78);}
   }
   const lights=[[195,477,64],[366,470,128],[871,563,130],[664,1327,110],[253,191,48],[542,80,52],[640,166,53],[756,225,51],[870,229,47]];
   function cover(shape) {
@@ -110,7 +143,10 @@ window.Scene = (() => {
     window.Shared?.draw(ctx,t);
   }
   function lamps(t) {
+    const power=1-(window.HomeLights?.level?.(t)??0);
+    if(!power)return;
     ctx.save();
+    ctx.globalAlpha=power;
     ctx.globalCompositeOperation='screen';
     lights.forEach(([x,y,r],i)=>{
       const g=ctx.createRadialGradient(x,y,0,x,y,r);
@@ -145,7 +181,15 @@ window.Scene = (() => {
     read:[[177,1332],[175,1150]],
     eat:[[747,1042],[601,1004]]
   };
-  function sit(actor,t) {
+  // Align each single pose with the near edge of the paired sprite before
+  // changing keyframes. Both roots remain on the same seat, never on a path.
+  const lean={
+    work:[[-15,16],[17,-26]],
+    read:[[32,-56],[-66,79]],
+    eat:[[-8,-1],[9,16]],
+    sad:[[29,0],[-29,0]]
+  };
+  function sit(actor,t,turn=0) {
     const {id,activity:a,amount,feet}=actor;
     const beat=t+id*745;
     const breath=reduced.matches?0:2.8*Math.sin(beat/560);
@@ -160,14 +204,15 @@ window.Scene = (() => {
       return;
     }
     if (group==='sleep') {
-      draw('heads',id*2,at[0],at[1]+(1-amount)*70,110+breath);
+      draw('heads',id*2,at[0]+turn*(id?-6:6),at[1]+(1-amount)*70,110+breath);
       cover(duvet);
       return;
     }
 
     const moving=(1-amount)*.75;
-    const x=at[0]+(feet[0]-at[0])*moving;
-    const y=at[1]+(feet[1]-at[1])*moving;
+    const [dx,dy]=lean[group][id];
+    const x=at[0]+(feet[0]-at[0])*moving+dx*turn;
+    const y=at[1]+(feet[1]-at[1])*moving+dy*turn;
     const height=({work:294,read:255,eat:231,sad:233}[group])+(1-amount)*14+breath;
     const variant=!reduced.matches && (
       a==='work'?beat%2890>2530:
@@ -201,8 +246,12 @@ window.Scene = (() => {
   function bedside({action,leader,sleeper,progress:p,where},t) {
     // The recipient remains in bed with the duvet in front throughout.
     sit(sleeper,t);
-    const index=leader*3+{hug:0,pat:1,hold:2}[action];
     const [hx,hy]=seats.sleep[sleeper.id];
+    if (action==='kiss') {
+      forehead(leader,p,where);
+      return;
+    }
+    const index=leader*3+{hug:0,pat:1,hold:2}[action];
     const height=leader?193:(action==='pat'?227:213);
     const [,,sw,sh]=ExtraAtlas.bed[index];
     const width=height*sw/sh;
@@ -210,8 +259,14 @@ window.Scene = (() => {
     const rise=reduced.matches?0:Math.sin(p*Math.PI*(action==='pat'?6:2))*3;
     const x=hx-width*.44+({hold:-24,hug:-8,pat:5}[action]);
     const y=hy+(leader?{hug:82,pat:58,hold:109}:{hug:94,pat:84,hold:116})[action]+rise;
-    if (action==='hold') sleeperHand(sleeper.id,hx,hy);
+    if (action==='hold'&&reach>.55) {
+      ctx.save();
+      if (!reduced.matches) ctx.globalAlpha=Math.min(1,(reach-.55)/.3);
+      sleeperHand(sleeper.id,hx,hy);
+      ctx.restore();
+    }
     draw('bed',index,where[0]+(x-where[0])*reach,where[1]+(y-where[1])*reach,height);
+    if(action==='hold')heart(hx-56,hy-120,p);
     if (action==='hug') {
       // Far arm slips behind the sleeping person's face, near arm rests on the duvet.
       ctx.save();
@@ -223,16 +278,77 @@ window.Scene = (() => {
       ctx.restore();
     }
   }
-  function pair({action,leader,progress:p,where:[x,y]}) {
-    let n=2;
-    if (action==='hug') n=p<.19||p>.87?0:1;
-    if (action==='pat'&&p>.13&&p<.86) n=leader===0?3:4;
-    if (action==='hold'&&p>.26&&p<.83) n=5;
-    const height=[284,289,287,297,278,299][n];
-    const wave=reduced.matches?0:Math.sin(p*Math.PI*(action==='pat'?6:2));
-    const dx=n===1?49:79;
-    shadow(x-dx,y,56);shadow(x+dx,y,56);
-    draw('duo',n,x,y,height+wave*4);
+  function forehead(leader,p,where) {
+    const [hx,hy]=seats.sleep[1-leader];
+    const near=Math.min(1,p/.28,(1-p)/.28);
+    const n=leader+(near===1?2:0);
+    const [,,sw,sh]=window.PairAtlas.visitor[n];
+    const h=leader?204:221;
+    const x=hx-h*sw/sh*.52, y=hy+(leader?57:65);
+    const t=near*near*(3-2*near);
+    draw('visitor',n,where[0]+(x-where[0])*t,where[1]+(y-where[1])*t,h);
+  }
+  function heart(x,y,p) {
+    if (p<.28||p>.82)return;
+    const phase=(p-.28)/.54;
+    ctx.save();
+    if (!reduced.matches) {
+      y-=32*phase;
+      ctx.globalAlpha=Math.min(1,phase*5,(1-phase)*4);
+    }
+    ctx.translate(Math.round(x)-14,Math.round(y)-27);
+    ctx.fillStyle='#8a3437';
+    ctx.fillRect(4,0,8,4);ctx.fillRect(16,0,8,4);
+    ctx.fillRect(0,4,28,8);ctx.fillRect(4,12,20,4);
+    ctx.fillRect(8,16,12,4);ctx.fillRect(12,20,4,4);
+    ctx.fillStyle='#ff707a';
+    ctx.fillRect(4,4,8,4);ctx.fillRect(16,4,8,4);
+    ctx.fillRect(4,8,20,4);ctx.fillRect(8,12,12,4);ctx.fillRect(12,16,4,4);
+    ctx.fillStyle='#fff3dc';ctx.fillRect(8,4,4,4);
+    ctx.restore();
+  }
+  // Seat anchors are in the same drawing space as the one-person poses.
+  const paired={
+    desk:  [287,796,293],
+    sofa:  [148,1263,276],
+    table: [674,1035,245],
+    sleep: [690,566,140],
+    floor: [445,1410,230]
+  };
+  function pair({action,leader,progress:p,where,place}) {
+    const [x,y,h]=where ? [...where,286] : paired[place];
+    const edge=Math.min(p,1-p);
+    // Each frame has a different drawing: turn to each other, reach for
+    // hands, lean into contact, release and turn back to the original pose.
+    let n=6;
+    if (edge>=.10) {
+      if(action==='pat') n=1+leader;
+      else if (edge<.21||action==='hold') n=3;
+      else n=action==='hug'?0:4+leader;
+    }
+    const weight=reduced.matches?0:Math.sin(p*Math.PI);
+    const nod=reduced.matches?0:Math.sin(p*Math.PI*(action==='pat'?6:2));
+    const lift=weight*(action==='hug'?-3:2)+nod*2;
+    if(place==='standing'||place==='floor') {
+      const dx=n===0?49:75;
+      shadow(x-dx,y,56);shadow(x+dx,y,56);
+    }
+    let size=h,foot=y;
+    if(place==='table'&&n===6){size=234;foot=1002;}
+    // Align the shoulders with the sloping quilt. The clasped hands clear
+    // the rim of the blanket while both lower edges stay underneath it.
+    if(place==='sleep'){
+      ctx.save();
+      const angle=.19;
+      const c=Math.cos(angle),s=Math.sin(angle);
+      ctx.transform(c,s,-s,c,x,n===6?563:558+Math.round(lift));
+      draw(place,n,0,0,n===6?116:size);
+      ctx.restore();
+    }else draw(place,n,x,foot+lift,size);
+    if(place==='desk'){cover(chair[0]);cover(chair[1]);}
+    if(place==='sofa')cover(armrest);
+    if(place==='sleep')cover(duvet);
+    if(action==='hold'||action==='kiss')heart(x,y-h,p);
   }
   function depth(actor) {
     if (actor.pos) return actor.pos[1]+2000;
@@ -240,12 +356,14 @@ window.Scene = (() => {
   }
   function render(t,frame) {
     ambience(t);
-    if(frame.actors?.[1].activity==='coffee'&&frame.actors[1].amount>=.5) liftCup();
+    window.HomeLights?.before(ctx,t);
+    drinks(frame.actors);
     if (frame.sleeper) bedside(frame,t);
     else if (frame.action) pair(frame);
     else frame.actors.slice().sort((a,b)=>depth(a)-depth(b))
-      .forEach(actor=>actor.pos?walker(actor):sit(actor,t));
+      .forEach(actor=>actor.pos?walker(actor):sit(actor,t,reduced.matches?0:frame.turn));
     window.HomeWeather?.light(ctx,t);
+    window.HomeLights?.after(ctx,t);
   }
 
   const targets=[
@@ -265,5 +383,5 @@ window.Scene = (() => {
       Math.min(canvas.height-6,(canvas.width-1)*rect[3]/rect[2]),false,c);
   }
 
-  return {load,prepare,prepareInteraction,render,target,portrait};
+  return {load,prepare,prepareChange,interactionAssets,prepareInteraction,render,target,portrait};
 })();
