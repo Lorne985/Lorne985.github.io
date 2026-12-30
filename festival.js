@@ -47,7 +47,11 @@
     const seen=completed(today);
     return occasions(room.anniversaries,today).find(k=>!seen.includes(k));
   }
-  function interrupt() { active?.finish(false); }
+  let visibleDay,priorityDay,loading=false;
+  function interrupt() {
+    visibleDay=priorityDay=null;
+    active?.finish(false);
+  }
   function clear() {
     generation++;
     clearTimeout(timer);
@@ -59,13 +63,32 @@
     if(!room) return;
     clearTimeout(timer);
     timer=setTimeout(signal,untilMidnight(Date.now())+50);
-    if(!document.hidden && !active && next(day())) onDue();
+    if(document.hidden)return;
+    const today=day(),year=today.endsWith('-01-01');
+    // Only a continuous foreground visit can preempt an open panel or replay.
+    if(year&&visibleDay===String(+today.slice(0,4)-1)+'-12-31'&&!document.querySelector('.home').hidden)
+      priorityDay=today;
+    visibleDay=today;
+    // The service worker stores the drawings at install time. Prepare them
+    // before midnight without adding another blocking script to every visit.
+    if(!window.HomeNewYear&&!loading&&(year||today.endsWith('-12-31'))){
+      loading=true;
+      const script=document.createElement('script');
+      script.src='art/newyear.js';
+      script.onload=()=>{loading=false;signal();};
+      script.onerror=()=>{loading=false;script.remove();};
+      document.head.append(script);
+    }
+    if(active||!next(today)||(year&&!window.HomeNewYear))return;
+    onDue(priorityDay===today);
+    priorityDay=null;
   }
   function init(handlers) {
     if(!onDue) {
       document.addEventListener('visibilitychange',()=>document.hidden?interrupt():signal());
       window.addEventListener('pagehide',interrupt);
       window.addEventListener('pageshow',signal);
+      window.addEventListener('online',signal);
     }
     onDue=handlers.onDue;
   }
@@ -75,13 +98,14 @@
     room=snapshot;
     signal();
   }
-  function playNext() {
+  function playNext(priority=false) {
     if(!room || document.hidden || active) return Promise.resolve(false);
     const session=generation;
     const tryPlay=()=>{
-      if(!room || session!==generation || active || document.hidden ||
-         document.querySelector('dialog[open]') || document.querySelector('.home').hidden) return false;
+      if(!room || session!==generation || active || document.hidden || document.querySelector('.home').hidden) return false;
       const today=day(),kind=next(today);
+      if(kind==='newyear'&&!window.HomeNewYear)return false;
+      if(document.querySelector('dialog[open]')&&!(priority&&kind==='newyear'))return false;
       return kind?show(kind,today):false;
     };
     // Never queue a second tab behind a running show. It may observe an
@@ -93,42 +117,47 @@
 
   function show(kind,today) {
     return new Promise(resolve=>{
+      const year=kind==='newyear';
       const stage=document.createElement('canvas');
       stage.width=314;stage.height=558;
       stage.className='fest-art';
       stage.setAttribute('aria-hidden','true');
       const ctx=stage.getContext('2d');
       const bar=document.createElement('dialog');
-      bar.className='fest-bar';
+      bar.className=year?'fest-bar fest-year':'fest-bar';
       bar.autofocus=true;
       bar.setAttribute('aria-label',captions[kind]);
-      bar.append(captions[kind]);
+      if(year)bar.append(stage);
+      else bar.append(captions[kind]);
       const skip=document.createElement('button');
       skip.textContent='跳过';skip.type='button';
       bar.append(skip);
-      document.querySelector('.scene').append(stage);
+      if(!year)document.querySelector('.scene').append(stage);
       document.querySelector('.home').append(bar);
       const still=reduced.matches;
-      const duration=still?2000:4800;
+      const duration=still?2000:year?9000:4800;
       const atTable=room.states.some(s=>s.activity==='eat'||s.activity==='coffee');
       let raf,started,last=-Infinity;
       function finish(done) {
         if(active?.finish!==finish) return;
         active=null;
         cancelAnimationFrame(raf);
+        if(year)document.body.classList.remove('year-live');
         bar.close(); bar.remove(); stage.remove();
         if(done) mark(today,kind);
         resolve(done);
       }
-      active={finish};
+      active={finish,year};
       skip.onclick=()=>finish(true);
       bar.oncancel=e=>{e.preventDefault();finish(true);};
       bar.showModal();
+      if(year)document.body.classList.add('year-live');
+      const greeting=year&&window.HomeNewYear(stage,today.slice(0,4));
       function paint(t) {
+        if(year)return greeting(t);
         ctx.clearRect(0,0,314,558);
         ctx.save();
         if(!still)ctx.globalAlpha=Math.min(1,t*10,(1-t)*6);
-        if(kind==='newyear') fireworks(ctx,t);
         if(kind==='anniversary') petals(ctx,t);
         if(kind==='birthday') birthday(ctx,t,atTable);
         ctx.restore();
@@ -139,7 +168,7 @@
         const t=(now-started)/duration;
         if(t>=1) return finish(true);
         if(now-last>=32 && (!still || !t)) {
-          paint(still ? .61 : t);
+          paint(still ? (year ? .72 : .61) : t);
           last=now;
         }
         raf=requestAnimationFrame(frame);
@@ -162,42 +191,6 @@
     const g=c.createRadialGradient(x,y,0,x,y,size);
     g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
     dot(c,x-size,y-size,g,size*2);
-  }
-  const glass=new Path2D('M41 95L67 80V108L35 125Z M73 77L97 64L102 88L73 104Z M34 134L67 115V173L26 197L22 173Z M73 111L103 95L106 106V151L73 170Z M215 0H314V55Z');
-  function fireworks(c,t) {
-    c.clip(glass);
-    dot(c,0,0,'#20184db8',314,202);
-    const bursts=[
-      [84,127,.01,33,'#ff9870'], [277,14,.07,26,'#ffc55e'],
-      [46,153,.13,24,'#88f7e5'], [56,137,.26,33,'#ffc260'],
-      [86,103,.35,32,'#ff83bd'], [289,17,.37,25,'#9ef6ff'],
-      [49,156,.43,25,'#ffd889'], [62,131,.50,44,'#ffad63'],
-      [81,104,.59,27,'#eb97ff'], [285,23,.64,26,'#ff8885'],
-      [84,135,.67,30,'#92eeea']
-    ];
-    for(const [x,y,start,r,color] of bursts) {
-      const p=(t-start)/.32;
-      if(p<0||p>=1) continue;
-      if(p<.2) {
-        glint(c,x,y+(1-5*p)*65,1,color);
-        continue;
-      }
-      const q=(p-.2)/.8;
-      c.save();
-      c.globalAlpha*=Math.min(1,2.4*(1-q));
-      halo(c,x,y,r,color+'65');
-      for(let i=0;i<26;i++) {
-        const a=i*Math.PI/13+t*.12;
-        for(let j=0;j<5;j++) {
-          const d=r*(1-Math.pow(1-q,3))*(i%3 ? .98 : .6)-1.25*j;
-          if(d<0)continue;
-          const u=x+Math.cos(a)*d, v=y+Math.sin(a)*d+q*q*10;
-          if(!j && i%5===1) glint(c,u,v,2,color);
-          else dot(c,u,v,!j?'#fffbd0':color,j===1?2:1);
-        }
-      }
-      c.restore();
-    }
   }
   function petals(c,t) {
     for(let i=0;i<56;i++) {
@@ -281,5 +274,5 @@
     }
     c.restore();
   }
-  window.Festival={init,update,playNext,interrupt,clear};
+  window.Festival={init,update,playNext,interrupt,clear,get foreground(){return !!active?.year;}};
 })();

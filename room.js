@@ -81,6 +81,8 @@
   }
   function tick(now) {
     requestAnimationFrame(tick);
+    // Keep the underlying clip parked. Nothing hidden by fireworks earns a receipt.
+    if(playing&&Festival.foreground){playing.last=now;return;}
     if(root.hidden||!primed||document.hidden||(!dirty&&!playing&&reduced.matches)||now-last<29)return;
     last=now;dirty=false;
     if(playing) {
@@ -494,7 +496,11 @@
   }
   later.onclick=deferPlayback;
   function idle() {return !waking&&canOpen()&&!document.hidden&&!document.querySelector('dialog[open]');}
-  function schedule() {
+  function schedule(priority=false) {
+    if(priority===true){
+      Festival.playNext(true).then(()=>schedule());
+      return;
+    }
     if(running||!idle())return;
     running=true;
     const run=epoch;
@@ -733,7 +739,7 @@
     $('#restart').hidden=true;
   }
   // The note belongs to this release, independently of SW cache revisions.
-  const release=$('#release'),releaseId='20261230.1',seenReleases=new Set();
+  const release=$('#release'),releaseId=release.dataset.release,seenReleases=new Set();
   $('#acceptUpdate').onclick=()=>release.close();
   async function welcome() {
     if(!cloud||document.hidden||release.open||!home)return;
