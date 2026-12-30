@@ -3,6 +3,13 @@ window.RoomSound=(()=>{
   'use strict';
   const button=document.querySelector('#sound'),pref='myhome:sound';
   const lengths={keys:20,paper:22,bird:31,breeze:34,rain:32,snow:34};
+  const calls=['catmew','catcall','cattrill','cathello','catchirp','catcoo','catask','catpurr'];
+  const greetings=['cattrill','cathello','catcoo'];
+  const attention=['catmew','catcall','catchirp','catask'];
+  const replies=['cattrill','catchirp','catcoo','cathello','catmew'];
+  const samples=new Map();
+  let catVoice=null,catTimer=null,secondsLeft=0,lastClip=null,followTimer=null;
+  let held=false,strokeSince=null,stillTimer=null,purred=false;
   const weather={sunny:'bird',cloudy:'breeze',rain:'rain',snow:'snow'};
   const voices=new Map(),warming=new Map(),ready=new Set();
   const worker=location.protocol.startsWith('http')&&navigator.serviceWorker;
@@ -31,11 +38,11 @@ window.RoomSound=(()=>{
     draining=true;
     try{
       const reg=await worker.ready;
-      for(const name of new Set([...wanted(),...Object.keys(lengths)])){
+      for(const name of new Set([...wanted(),...Object.keys(lengths),...calls])){
         if(ready.has(name))continue;
         await new Promise(resolve=>window.requestIdleCallback?requestIdleCallback(resolve):setTimeout(resolve,300));
         if(!live||document.hidden||away||!navigator.onLine||!reg.active)break;
-        await seed(reg,name);
+        if(await seed(reg,name)&&calls.includes(name)&&audible())prepareCall(name);
       }
     }catch{}finally{draining=false;}
   }
@@ -65,6 +72,108 @@ window.RoomSound=(()=>{
     gain.linearRampToValueAtTime(0,t+d);
     voice.source.stop(t+d);
   }
+  // Only a ready, decoded clip can play. A slow request never queues a reply
+  // for a stroke that ended or a room that the user already left.
+  async function prepareCall(name){
+    if(samples.has(name))return;
+    samples.set(name,null);
+    try{
+      const data=await bytes(name);
+      samples.set(name,await ctx.decodeAudioData(data));
+    }catch{samples.delete(name);}
+  }
+  const awake=()=>audible()&&ctx?.state==='running'&&window.Kitten?.canMeow();
+  const interval=()=>10+Math.floor(16*Math.random());
+  function cancelFollow(){
+    clearTimeout(followTimer);followTimer=null;
+    if(catVoice)catVoice.more=0;
+  }
+  function resetStroke(){
+    clearTimeout(stillTimer);stillTimer=null;
+    strokeSince=null;purred=false;
+  }
+  function hush(){
+    cancelFollow();resetStroke();held=false;
+    if(!catVoice)return;
+    const {source}=catVoice;
+    catVoice=null;
+    source.stop();
+  }
+  function choose(pool,more=0){
+    const available=pool.filter(name=>samples.get(name));
+    if(!available.length)return false;
+    const choices=available.length>1?available.filter(name=>name!==lastClip):available;
+    return playCall(choices[Math.floor(Math.random()*choices.length)],more);
+  }
+  function playCall(name,more=0,stroking=false){
+    const pcm=samples.get(name);
+    if(!pcm||catVoice||!awake())return false;
+    const source=ctx.createBufferSource(),gain=ctx.createGain();
+    source.buffer=pcm;source.loop=false;
+    gain.gain.value=name==='catpurr'?.47:.52;
+    source.connect(gain);gain.connect(ctx.destination);
+    const voice={source,gain,more,stroking};
+    source.onended=()=>{
+      source.disconnect();gain.disconnect();
+      if(catVoice!==voice)return;
+      catVoice=null;
+      // Start the gap at the actual end of this recording, even on a slow phone.
+      if(!voice.more||held||!awake())return;
+      followTimer=setTimeout(()=>{
+        followTimer=null;
+        if(!held&&awake())choose(replies,voice.more-1);
+      },400+Math.random()*800);
+    };
+    source.start();
+    catVoice=voice;lastClip=name;
+    return true;
+  }
+  function pet(pointer=false){
+    if(!awake())return;
+    // A new stroke takes the place of the rest of an unattended call.
+    cancelFollow();resetStroke();held=pointer;
+    if(!catVoice&&Math.random()<.9)choose(replies);
+  }
+  function pauseStroke(){
+    resetStroke();
+    if(!catVoice?.stroking)return;
+    catVoice.stroking=false;
+    const t=ctx.currentTime,level=catVoice.gain.gain;
+    level.setValueAtTime(level.value,t);
+    level.linearRampToValueAtTime(0,t+.20);
+    catVoice.source.stop(t+.20);
+  }
+  function stroke(){
+    if(!held||!awake())return;
+    const now=performance.now();
+    if(strokeSince===null)strokeSince=now;
+    // A brief pause lets the finger reverse direction. Holding still does
+    // not count, and a single long rub plays just one breathing phrase.
+    clearTimeout(stillTimer);stillTimer=setTimeout(pauseStroke,250);
+    if(!purred&&now-strokeSince>=1200){
+      purred=true;
+      playCall('catpurr',0,true);
+    }
+  }
+  function unpet(){held=false;pauseStroke();}
+  function catSecond(){
+    if(!awake()){quietCat();return;}
+    if(secondsLeft>0)secondsLeft--;
+    if(secondsLeft>0||held||catVoice||followTimer!==null)return;
+    const mood=window.Kitten.callMood();
+    if(mood==='greeting')choose(Math.random()<.8?greetings:attention);
+    else if(mood==='attention'){
+      const roll=Math.random();
+      choose(attention,roll<.65?0:roll<.9?1:2);
+    }else choose(replies);
+    secondsLeft=interval();
+  }
+  function quietCat(){
+    if((catVoice||held||followTimer!==null)&&!awake())hush();
+  }
+  // Native dialogs can open even when reduced-motion mode skips drawing.
+  new MutationObserver(quietCat).observe(document.documentElement,
+    {subtree:true,attributes:true,attributeFilter:['open']});
   async function start(name){
     const v={};voices.set(name,v);
     try{
@@ -91,6 +200,7 @@ window.RoomSound=(()=>{
   }
   function sync(){
     if(!audible()){
+      clearInterval(catTimer);catTimer=null;hush();
       for(const k of voices.keys())stop(k,true);
       if(ctx&&ctx.state==='running')ctx.suspend().catch(()=>{});
       return;
@@ -103,6 +213,11 @@ window.RoomSound=(()=>{
     const next=wanted();
     for(const k of voices.keys())if(!next.includes(k))stop(k);
     for(const k of next)if(!voices.has(k))start(k);
+    if(window.Kitten&&catTimer===null){
+      for(const name of calls)prepareCall(name);
+      if(!secondsLeft)secondsLeft=interval();
+      catTimer=setInterval(catSecond,1000);
+    }
   }
   function paint(){
     button.setAttribute('aria-label',enabled?'关闭声音':'开启声音');
@@ -121,6 +236,7 @@ window.RoomSound=(()=>{
   window.addEventListener('pageshow',()=>{away=false;sync();warm()});
   window.addEventListener('online',warm);
   function frame(actors){
+    quietCat();
     const w=!!actors?.some(a=>a.activity==='work'&&a.amount>=.5);
     const s=!!actors?.some(a=>a.activity==='study'&&a.amount>=.5);
     if(w===work&&s===study)return;
@@ -136,6 +252,6 @@ window.RoomSound=(()=>{
     try{enabled=localStorage.getItem(pref)==='on';}catch{enabled=false;}
     paint();sync();warm();
   }
-  function leave(){live=false;work=study=false;sync();}
-  return {enter,leave,frame,setWeather};
+  function leave(){live=false;work=study=false;secondsLeft=0;lastClip=null;sync();}
+  return {enter,leave,frame,setWeather,pet,stroke,unpet};
 })();

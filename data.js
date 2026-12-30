@@ -124,6 +124,7 @@ window.HomeData = (() => {
       setWeather:(weather,version,id)=>rpc('weather',{p_weather:weather,p_expected_version:version,p_request_id:id}),
       send:(kind,id,signal)=>rpc('send',{p_kind:kind,p_request_id:id},signal),
       ack:(id,signal)=>rpc('ack',{p_event_id:id},signal),
+      noteAck:(id,signal)=>rpc('note_ack',{p_post_id:id},signal),
       async publishPost(body,photo,id) {
         const at=epoch;
         let photoId=null;
@@ -139,7 +140,10 @@ window.HomeData = (() => {
       },
       readPhoto:(id,size)=>call(storage+'authenticated/'+bucket+roomId+'/'+id+'/'+size+'.jpg'),
       setFrame:(id,v,r)=>rpc('frame',{p_photo_id:id,p_expected_version:v,p_request_id:r}),
-      saveAnniversary:(title,date,yearly,id,kind)=>rpc(kind==='birthday'?'birthday':'date',{p_title:title,p_local_date:date,p_yearly:yearly,p_request_id:id}),
+      saveAnniversary:(title,date,yearly,id,kind,lunar)=>{
+        const args={p_title:title,p_local_date:date,p_yearly:yearly,p_request_id:id};
+        return kind==='birthday'&&lunar?rpc('lunar_birthday',{...args,p_lunar:lunar}):rpc(kind==='birthday'?'birthday':'date',args);
+      },
     };
   }
   return {cloud};

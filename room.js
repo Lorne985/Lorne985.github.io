@@ -113,7 +113,7 @@
     switching?.abort();switching=null;lightAttempt=null;lamp.disabled=false;waking=false;
     arrival=null;wakeId++;replayJob?.controller.abort();replayJob=null;replayBar.hidden=true;
     RoomSound.leave();release.close();Today.clear();Festival.clear();Warm.cancel();HomeLights.set(true,true);
-    Shared.clear();
+    Mail.clear();Kitten.reset();Shared.clear();
     resident.close();options.close();choices.replaceChildren();
     $('#note').value=$('#mood').value=$('.record').textContent='';
     $('#feedback').textContent='';pending.hidden=true;
@@ -147,6 +147,7 @@
     if(run!==epoch||serial!==refreshId)return false;
     home=snapshot;
     if(waitingAck&&home.pending[0]?.id!==waitingAck)waitingAck=null;
+    Mail.update(home);
     Shared.update(home);
     Festival.update(home);
     paintLamp(!primed);
@@ -175,7 +176,10 @@
       return true;
     }
     if(delta.room_id!==prior.room_id)throw Error('SESSION_CHANGED');
-    if(!Object.hasOwn(delta,'posts'))delta.posts=prior.posts;
+    if(!Object.hasOwn(delta,'posts')){
+      delta.posts=delta.note_marks?prior.posts.map(p=>Object.hasOwn(delta.note_marks,p.id)?
+        {...p,note_seen:delta.note_marks[p.id]}:p):prior.posts;
+    }
     return accept(delta,run,serial);
   }
   async function poll() {
@@ -184,6 +188,7 @@
     catch {if(home)$('#house').textContent='同步未完成';return false;}
   }
   function onHide() {
+    Mail.postpone();
     wakeId++;waking=false;deferPlayback();Festival.interrupt();Warm.cancel();
     if(playing)finishAnimation(false);
   }
@@ -525,6 +530,7 @@
         if(run===epoch&&idle()) {
           arrival=null;
           while(run===epoch&&idle()&&await Festival.playNext()){}
+          if(run===epoch&&idle())Mail.offer();
         }
       } finally {
         running=false;
@@ -536,6 +542,7 @@
 
   function enterQueue(){
     arrival=new Set(home.pending.map(e=>e.id));
+    if(cloud)Mail.visit();
     schedule();
   }
   async function wake(){
@@ -755,6 +762,7 @@
     if(navigator.locks)await navigator.locks.request(key,{ifAvailable:true},lock=>{if(lock)display()});
     else display();
   }
+  let petReady=false;
   async function enter(){
     const run=epoch;
     if(cloud){
@@ -771,6 +779,8 @@
     const initial=Motion.rest(shown);
     Scene.render(performance.now(),displayFrame(initial));
     RoomSound.frame(initial.actors);RoomSound.enter(notice);
+    if(!petReady){Kitten.init(redraw,idle,desired,()=>playing?.motion?.target);petReady=true;}
+    Scene.load('decor').then(redraw).catch(()=>{});
     Scene.load('boba').then(redraw).catch(()=>{});
     Warm.schedule(shown,me(),inOrder());
     if(!home.pending.length)notice(cloud?'点自己设置状态，点对方互动':'轻点小人或家具，探索小屋',4800);
@@ -837,6 +847,7 @@
       return;
     }
     Festival.init({onDue:schedule});
+    Mail.init({idle,schedule,ack:db.noteAck});
     Shared.init({
       canOpen,redraw,notice,refresh,
       publishPost:db.publishPost,readPhoto:db.readPhoto,

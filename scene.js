@@ -133,6 +133,7 @@ window.Scene = (() => {
   }
   function ambience(t) {
     ctx.drawImage(art.room,0,0,W,H);
+    if(art.decor)ctx.drawImage(art.decor,0,0,W,H);
     if(!reduced.matches) lamps(t);
     window.HomeWeather?.draw(ctx,t);
     // The tiny photo is made of the same two portraits as the activity menu.
@@ -364,15 +365,18 @@ window.Scene = (() => {
     if (actor.pos) return actor.pos[1]+2000;
     return {sleep:0,work:100,read:200,eat:300,sad:400}[Motion.group(actor.activity)]-actor.id;
   }
+  function catCover(place){cover(place==='chair'?chair[0]:armrest);}
   function render(t,frame) {
     ambience(t);
     window.HomeLights?.before(ctx,t);
     drinks(frame.actors);
+    const catOnQuilt=window.Kitten?.draw(ctx,t,frame,catCover);
     if (frame.bedPose) Pillows.draw(ctx,art,t,frame,reduced.matches);
     else if (frame.sleeper) bedside(frame,t);
     else if (frame.action) pair(frame);
     else frame.actors.slice().sort((a,b)=>depth(a)-depth(b))
       .forEach(actor=>actor.pos?walker(actor):sit(actor,t,reduced.matches?0:frame.turn));
+    catOnQuilt?.();
     window.HomeWeather?.light(ctx,t);
     window.HomeLights?.after(ctx,t);
   }

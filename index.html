@@ -32,6 +32,14 @@
   <main class="home" id="appRoot" aria-label="双人小屋" hidden>
     <div class="scene">
       <canvas width="940" height="1672" aria-label="双人小屋，点击小人查看状态，点家具安排活动，点窗户换天气，点床边台灯开关灯。"></canvas>
+<button type="button" id="pet" aria-label="摸摸小猫" hidden></button>
+<button type="button" id="noteHint" aria-haspopup="dialog" hidden>
+ <svg viewBox="0 0 26 21" width="22" height="18" aria-hidden="true" stroke="#753b2a" stroke-linejoin="round" stroke-width="1.4">
+   <rect x="1.5" y="2" width="23" height="17" rx="2.5" fill="#fff1cd"/>
+   <path d="M2 17L11 9M24 17L15 9M2 3L13 12L24 3" fill="#ffd898"/>
+   <path d="M13 16Q6 10 10 8Q11 7 13 9Q15 7 16 8Q20 10 13 16Z" fill="#f48387" stroke="#b5424e"/>
+ </svg><span>纸条</span>
+</button>
       <button type="button" class="person" aria-label="男生" data-id="0" aria-haspopup="dialog" hidden></button>
       <button type="button" class="person" aria-label="女生" data-id="1" aria-haspopup="dialog" hidden></button>
     </div>
@@ -51,20 +59,61 @@
     <button id="pending" hidden aria-haspopup="dialog"></button>
     <p id="hint" role="status">正在进屋…</p>
     <div class="sr" aria-live="polite" id="feedback"></div>
-    <dialog id="release" data-release="20261230.2" aria-labelledby="releaseTitle">
+<template id="pawTemplate"><span class="ink-paw"><svg viewBox="0 0 40 40" aria-hidden="true">
+  <g fill="#ea8297" stroke="#9f4854" stroke-width="1.25" stroke-linejoin="round">
+    <ellipse cx="5.9" cy="17" rx="3.3" ry="5" transform="rotate(-25 6 17)"/>
+    <ellipse cx="14.5" cy="10" rx="3.6" ry="5.3" transform="rotate(-8 14 10)"/>
+    <ellipse cx="25" cy="10" rx="3.6" ry="5.3" transform="rotate(9 25 10)"/>
+    <ellipse cx="33.8" cy="17" rx="3.3" ry="5" transform="rotate(25 34 17)"/>
+    <path d="M10 25C13 23 14 17 20 17S27 23 30 25Q36 32 29 35C26 37 22 33 20 33S14 37 11 35Q4 32 10 25Z"/>
+  </g>
+  <path fill="#fff5e6" d="M20 31Q12 25 16 23Q18 21 20 24Q22 21 24 23Q28 25 20 31Z"/>
+</svg></span></template>
+<dialog id="letter" aria-labelledby="noteFrom">
+  <div class="paper-tape" aria-hidden="true"></div>
+  <header>
+    <canvas id="noteFace" width="112" height="112" aria-hidden="true"></canvas>
+    <div class="note-meta"><strong id="noteFrom">给你的小纸条</strong><time id="noteTime"></time></div>
+    <span id="noteCount"></span>
+  </header>
+  <div class="note-scroll">
+    <p id="noteBody"></p>
+    <div id="notePhoto" hidden></div>
+  </div>
+  <div class="stamp-zone" aria-hidden="true"><span class="ink-paw"><svg viewBox="0 0 40 40" aria-hidden="true">
+  <g fill="#ea8297" stroke="#9f4854" stroke-width="1.25" stroke-linejoin="round">
+    <ellipse cx="5.9" cy="17" rx="3.3" ry="5" transform="rotate(-25 6 17)"/>
+    <ellipse cx="14.5" cy="10" rx="3.6" ry="5.3" transform="rotate(-8 14 10)"/>
+    <ellipse cx="25" cy="10" rx="3.6" ry="5.3" transform="rotate(9 25 10)"/>
+    <ellipse cx="33.8" cy="17" rx="3.3" ry="5" transform="rotate(25 34 17)"/>
+    <path d="M10 25C13 23 14 17 20 17S27 23 30 25Q36 32 29 35C26 37 22 33 20 33S14 37 11 35Q4 32 10 25Z"/>
+  </g>
+  <path fill="#fff5e6" d="M20 31Q12 25 16 23Q18 21 20 24Q22 21 24 23Q28 25 20 31Z"/>
+</svg></span></div>
+  <p id="noteResult" aria-live="polite"></p>
+  <div class="note-actions">
+    <button type="button" id="noteLater">稍后看</button>
+    <button type="button" id="noteOK" class="primary">知道啦</button>
+  </div>
+</dialog>
+    <dialog id="release" data-release="20261230.3" aria-labelledby="releaseTitle">
       <div class="letter-top" aria-hidden="true">
         <canvas width="112" height="112"></canvas>
         <span class="tiny-heart"></span>
         <canvas width="112" height="112"></canvas>
       </div>
       <h2 id="releaseTitle">小屋更新啦 ❤️</h2>
-      <ul>
-        <li>睡觉时可以抱在一起啦，连续点击抱抱切换四种睡姿。</li>
-        <li>可以牵着手一起入睡，直到有人起床。</li>
-        <li>沙发上的互动更自然了，快试试亲亲和抱抱吧。</li>
-        <li>跨年零点，一起看满屏烟花。错过了，元旦当天进屋还能补看哦。</li>
-      </ul>
-      <p class="signature">--爱你的臭宝</p>
+      <div class="release-copy" tabindex="0" role="region" aria-label="本次更新">
+        <ul>
+          <li><strong>🐱 我们的小屋多了一位新成员！</strong> 她会满屋溜达、舔爪洗脸、伸懒腰，偶尔还会突然发疯，上蹿下跳。困了就蜷在床尾，陪我们一起睡觉。</li>
+          <li><strong>💕 记得打开声音哦！</strong> 小猫会主动和你打招呼，还会黏着你撒娇。试着来回摸摸她，说不定能听到舒服的呼噜声～</li>
+          <li><strong>💌 想说的话，变成了小纸条。</strong> 以后进屋就能收到对方留下的小纸条啦。点一下「知道啦」，给对方留下一个可爱的爱心猫爪印吧。</li>
+          <li><strong>🎂 农历生日也可以记录啦！</strong> 无论是公历还是农历，每一个属于我们的重要日子，都值得被好好记住。</li>
+          <li><strong>🧸 小屋也偷偷添置了些新东西。</strong> 床边多了心爱的游戏机，床头还有穿着睡衣的吉伊卡哇三小只，快去找找吧！</li>
+        </ul>
+        <p class="release-wish">希望每次打开小屋，都能让你感受到一点点陪伴和爱意。</p>
+        <p class="signature">--爱你的臭宝</p>
+      </div>
       <button type="button" id="acceptUpdate" class="primary">知道啦</button>
     </dialog>
     <dialog id="resident" aria-labelledby="current">
@@ -104,12 +153,15 @@
   <script src="motion.js"></script>
   <script src="extra-atlas.js"></script>
   <script src="weather.js"></script>
+  <script src="lunar.js"></script>
   <script src="shared.js"></script>
   <script src="festival.js"></script>
   <script src="lights.js"></script>
   <script src="pair-atlas.js"></script>
   <script src="pillows.js"></script>
   <script src="moments.js"></script>
+  <script src="mail.js"></script>
+  <script src="kitten.js"></script>
   <script src="scene.js"></script>
   <script src="warm.js"></script>
   <script src="queue.js"></script>

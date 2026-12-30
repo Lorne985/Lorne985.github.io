@@ -8,6 +8,12 @@
     if(day.endsWith('-01-01')) kinds.add('newyear');
     for(const item of entries) {
       const date=item.local_date;
+      if(item.kind==='birthday'&&item.lunar){
+        const calendar=typeof module!=='undefined'&&module.exports?require('./lunar.js'):Lunar;
+        const target=item.yearly?calendar.next(item.lunar,day):calendar.solar(item.lunar);
+        if(target===day)kinds.add('birthday');
+        continue;
+      }
       // Compare calendar dates directly. A leap-day birthday matches only
       // when today's Beijing date is itself February 29.
       if(date===day || (item.yearly && date<day && date.slice(4)===day.slice(4))) {
