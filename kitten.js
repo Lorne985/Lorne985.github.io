@@ -27,7 +27,8 @@ window.Kitten=(()=>{
     curl:[24,25,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,26,25,24]
   };
   const restNames=Object.keys(rests),restStep=340;
-  const atlas={},failed=new Set(),hearts=[];
+  const atlas={},failed=new Map(),hearts=[];
+  const networkArt=typeof LocalAssets==='undefined'&&/^https?:$/.test(window.location?.protocol);
   const actions=Object.keys(antics),stride=[0,1,3,2];
   const perches=['sofa','bed','desk'];
   const random=(min,max)=>min+Math.random()*(max-min);
@@ -61,6 +62,7 @@ window.Kitten=(()=>{
   }
   function resize(){
     const w=button.parentElement.clientWidth;
+    if(w&&!visible)resumeArt();
     visible=w>0;
     if(w)width=Math.min(74,Math.max(69,w*.177))*940/w;
     place();redraw();
@@ -74,7 +76,19 @@ window.Kitten=(()=>{
     [x,y]=paths[0][0];state('resting');due=12300;nextZoom=sinceZoom();
     button.setAttribute('aria-label','摸摸小猫');place();
   }
-  function load(name){
+  // Keep one retry per missing sheet. A foreground or reconnect event can
+  // take the pending retry early, never start another copy of an active load.
+  function retryArt(name){
+    const job=failed.get(name);
+    if(!job||document.hidden||window.navigator?.onLine===false||!button.parentElement.clientWidth)return;
+    clearTimeout(job.timer);
+    failed.delete(name);
+    load(name,Math.min(job.delay*2,60000));
+  }
+  function resumeArt(){
+    if(networkArt)for(const name of [...failed.keys()])retryArt(name);
+  }
+  function load(name,delay=2000){
     const img=new Image();
     img.onload=()=>{
       atlas[name]=img;
@@ -85,14 +99,14 @@ window.Kitten=(()=>{
       if(name==='cat'){
         button.hidden=false;resize();
         // Leave the room and all controls usable throughout the idle loads.
-        const later=()=>['catwalk','catplay','catrun'].forEach(load);
+        const later=()=>['catwalk','catplay','catrun'].forEach(key=>load(key));
         if(window.requestIdleCallback)requestIdleCallback(later,{timeout:2200});
         else setTimeout(later,360);
       }
       redraw();
     };
     img.onerror=()=>{
-      failed.add(name);
+      failed.set(name,{delay,timer:networkArt?setTimeout(()=>retryArt(name),delay):null});
       if(manual&&sheets(manual).includes(name))manual=null;
     };
     if(name!=='cat')img.fetchPriority='low';
@@ -139,7 +153,15 @@ window.Kitten=(()=>{
     reset();button.hidden=true;
     if(window.ResizeObserver)new ResizeObserver(resize).observe(button.parentElement);
     else window.addEventListener('resize',resize);
-    document.addEventListener('visibilitychange',()=>{previous=null;if(document.hidden)release();else redraw()});
+    document.addEventListener('visibilitychange',()=>{
+      previous=null;
+      if(document.hidden)release();
+      else {resumeArt();redraw();}
+    });
+    if(networkArt){
+      window.addEventListener('online',resumeArt);
+      window.addEventListener('pageshow',resumeArt);
+    }
     window.addEventListener('blur',()=>release());
     calm.addEventListener('change',()=>{
       clearTimeout(calmTimer);landOnFloor();manual=null;previous=null;redraw();
