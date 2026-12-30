@@ -187,7 +187,12 @@ dialog button.close {flex:none;white-space:nowrap}
 #release h2 {font-size:21px;text-align:center;margin:6px 0 14px;letter-spacing:.06em}
 #release[open] {display:flex;flex-direction:column;overflow:hidden}
 #release .letter-top,#release h2,#acceptUpdate {flex:none}
-#release .release-copy {min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px dashed #daa471}
+#release .release-copy {
+  flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;
+  touch-action:pan-y pinch-zoom;-webkit-overflow-scrolling:touch;
+  outline:none;border-top:1px dashed #daa471;
+}
+#release .release-copy:focus-visible {border-top-color:#a95433}
 #release ul {margin:0;padding:11px 0 0;display:grid;gap:10px;list-style:none}
 #release li,#release .release-wish {font-size:14px;line-height:1.5}
 #release li strong {font-size:15px;color:#7e3929;margin-bottom:2px}
